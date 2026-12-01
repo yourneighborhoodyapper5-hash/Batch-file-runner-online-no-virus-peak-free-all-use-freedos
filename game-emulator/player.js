@@ -1,4 +1,5 @@
 import { loadGameCatalog, fetchGameAsset, gameAssetUrl } from "./catalog.js";
+import { startWasmGame } from "./wasm-runner.js";
 
 const stage = document.querySelector("#game-stage");
 const title = document.querySelector("#player-title");
@@ -10,6 +11,7 @@ const dosPlayer = document.querySelector("#dos-player");
 let activeGame;
 let romUrl;
 let emulatorLoader;
+let stopWasmGame;
 let launchId = 0;
 
 function showStatus(message, failed = false) {
@@ -55,7 +57,16 @@ function startHtmlGame(game) {
 }
 
 async function startRomGame(game, runId) {
-  if (game.system === "gb" || game.system === "gbc") {
+  if (game.system === "psp") {
+    const playerUrl = new URL("./ppsspp/index.html", import.meta.url);
+    playerUrl.searchParams.set("rom", gameAssetUrl(game, game.rom).href);
+    playerUrl.searchParams.set("title", game.title);
+    playerUrl.searchParams.set("file", game.rom.split("/").pop());
+    location.replace(playerUrl.href);
+    return;
+  }
+
+  if (game.system === "gb") {
     showStatus("Starting local Game Boy emulator…");
     const playerUrl = new URL("../assets/binjgb/simple.html", document.baseURI);
     playerUrl.searchParams.set("rom", gameAssetUrl(game, game.rom).href);
@@ -70,7 +81,31 @@ async function startRomGame(game, runId) {
     return;
   }
 
-  showStatus("Loading emulator runtime and ROM…");
+  const localSystems = new Set(["nes", "gbc", "gba", "snes", "genesis", "nds", "ps1"]);
+  if (localSystems.has(game.system)) {
+    showStatus(`Loading local ${game.system.toUpperCase()} WebAssembly core…`);
+    const response = await fetchGameAsset(game, game.rom);
+    if (runId !== launchId) return;
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (runId !== launchId) return;
+    const limit = game.system === "ps1" || game.system === "nds" ? 256 * 1024 * 1024 : 64 * 1024 * 1024;
+    if (bytes.byteLength > limit) {
+      throw new Error(`This ${game.system.toUpperCase()} ROM exceeds the ${Math.round(limit / 1024 / 1024)} MB browser limit.`);
+    }
+    romPlayer.hidden = false;
+    stopWasmGame = await startWasmGame({
+      system: game.system,
+      bytes,
+      game,
+      container: romPlayer,
+      status: showStatus
+    });
+    if (runId !== launchId) stopWasmGame?.();
+    return;
+  }
+
+  // Nintendo 64 remains on the existing EmulatorJS fallback.
+  showStatus("Loading Nintendo 64 emulator runtime and ROM…");
   const response = await fetchGameAsset(game, game.rom);
   if (runId !== launchId) return;
   const rom = await response.blob();
@@ -79,7 +114,7 @@ async function startRomGame(game, runId) {
   romUrl = URL.createObjectURL(rom);
   romPlayer.hidden = false;
   window.EJS_player = "#rom-player";
-  window.EJS_core = game.system === "gbc" ? "gb" : game.system;
+  window.EJS_core = game.system;
   window.EJS_gameUrl = romUrl;
   window.EJS_gameName = game.title;
   window.EJS_pathtodata = "https://cdn.emulatorjs.org/stable/data/";
@@ -161,6 +196,8 @@ function stopGame() {
   launchId++;
   htmlPlayer.removeAttribute("src");
   localRomPlayer.removeAttribute("src");
+  stopWasmGame?.();
+  stopWasmGame = undefined;
   window.EJS_emulator?.gameManager?.exit?.();
   if (emulatorLoader) emulatorLoader.remove();
   if (romUrl) URL.revokeObjectURL(romUrl);

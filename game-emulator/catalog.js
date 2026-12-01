@@ -3,10 +3,30 @@ const ROM_EXTENSIONS = {
   gb: [".gb"],
   gbc: [".gbc"],
   nes: [".nes"],
-  n64: [".n64", ".z64", ".v64"]
+  n64: [".n64", ".z64", ".v64"],
+  gba: [".gba", ".agb"],
+  snes: [".sfc", ".smc"],
+  genesis: [".md", ".gen", ".bin"],
+  nds: [".nds"],
+  ps1: [".bin", ".exe"],
+  psp: [".iso", ".cso", ".chd", ".pbp", ".elf", ".prx"]
+};
+
+// Root-level manifest files need unambiguous extensions. Ambiguous .bin files
+// should be placed in a game folder with an explicit game.json system.
+const ROOT_ROM_EXTENSIONS = {
+  gb: [".gb"],
+  gbc: [".gbc"],
+  nes: [".nes"],
+  n64: [".n64", ".z64", ".v64"],
+  gba: [".gba", ".agb"],
+  snes: [".sfc", ".smc"],
+  genesis: [".md", ".gen"],
+  nds: [".nds"],
+  psp: [".iso", ".cso", ".chd", ".pbp", ".elf", ".prx"]
 };
 const ROM_SYSTEMS = Object.fromEntries(
-  Object.entries(ROM_EXTENSIONS).flatMap(([system, extensions]) =>
+  Object.entries(ROOT_ROM_EXTENSIONS).flatMap(([system, extensions]) =>
     extensions.map(extension => [extension, system]))
 );
 
@@ -28,7 +48,7 @@ function validateGame(game, id) {
   if (!game || typeof game !== "object" || game.id !== id ||
       typeof game.title !== "string" || !game.title.trim() ||
       typeof game.description !== "string" ||
-      !["html", "gb", "gbc", "nes", "n64", "dos"].includes(game.system)) {
+      !["html", "gb", "gbc", "nes", "n64", "gba", "snes", "genesis", "nds", "ps1", "psp", "dos"].includes(game.system)) {
     throw new Error(`Invalid game metadata in assets/games/${id}/game.json.`);
   }
   if (game.cover !== undefined && !isSafePath(game.cover)) {
@@ -57,7 +77,12 @@ function validateGame(game, id) {
 }
 
 export async function loadGameCatalog() {
-  const manifestResponse = await fetch(new URL("manifest.json", GAMES_ROOT));
+  const manifestUrl = new URL("manifest.json", GAMES_ROOT);
+manifestUrl.searchParams.set("_", Date.now().toString());
+
+const manifestResponse = await fetch(manifestUrl, {
+  cache: "no-store"
+});
   if (!manifestResponse.ok) throw new Error("Could not load assets/games/manifest.json.");
   const gameIds = await manifestResponse.json();
   if (!Array.isArray(gameIds) || gameIds.some(id => typeof id !== "string")) {

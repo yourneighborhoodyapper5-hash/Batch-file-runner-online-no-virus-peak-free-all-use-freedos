@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#080a0c">
+  <title>PSP Player — FreeDOS Studio</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #080a0c; color: #e5e7eb; font: 14px system-ui, sans-serif; }
+    body { display: flex; flex-direction: column; }
+    header { z-index: 3; display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 14px; background: #101318; border-bottom: 1px solid #272c35; }
+    a { color: #d1d5db; text-decoration: none; font-size: 11px; letter-spacing: .08em; }
+    #game-title { flex: 1; overflow: hidden; text-align: center; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+    #startBtn, #fullscreenBtn { border: 1px solid #555c68; border-radius: 6px; background: #20252d; color: #f8fafc; padding: 9px 14px; cursor: pointer; }
+    #statusText { min-height: 24px; padding: 5px 12px; color: #b6c0ce; text-align: center; font-size: 11px; }
+    .stage { position: relative; display: grid; flex: 1; min-height: 0; place-items: center; background: #000; }
+    #canvas { display: block; width: 100%; height: 100%; object-fit: contain; outline: none; }
+    #loadOverlay { position: absolute; inset: 0; display: none; place-items: center; background: #000b; color: #fff; }
+    #loadOverlay.visible { display: grid; }
+    #progressBar { width: 0; height: 3px; background: #00d4aa; }
+    #fpsBadge, #gpuBadge, #gamepadBadge { display: none; }
+    .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }
+    @media (max-width: 600px) { header { gap: 7px; padding: 7px; } #startBtn, #fullscreenBtn { padding: 8px; font-size: 10px; } }
+  </style>
+  <script src="./ppsspp-runtime.js" defer></script>
+  <script src="./ppsspp-bootstrap.js" defer></script>
+</head>
+<body>
+  <header>
+    <a href="../index.html">← GAME LIBRARY</a>
+    <strong id="game-title">Loading PSP game…</strong>
+    <button id="startBtn" type="button">LAUNCH PSP</button>
+    <button id="fullscreenBtn" type="button" aria-label="Fullscreen">⛶</button>
+  </header>
+  <div id="statusText" role="status" aria-live="polite">Preparing local PPSSPP runtime…</div>
+  <main class="stage">
+    <canvas id="canvas" width="1280" height="720" tabindex="0" aria-label="PPSSPP game screen"></canvas>
+    <div id="loadOverlay"><div><div id="loadLabel">Loading…</div><div id="progressBar"></div></div></div>
+  </main>
+  <div id="statusDot" class="visually-hidden"></div>
+  <div id="stageDot" class="visually-hidden"></div>
+  <div id="stageMiniText" class="visually-hidden"></div>
+  <div id="log" class="visually-hidden"></div>
+  <div id="idleOverlay" hidden><div id="idleSubtitle"></div><button id="idleStartBtn" type="button">Launch</button></div>
+  <div id="fpsBadge"></div><div id="gpuBadge"></div><div id="gamepadBadge"></div>
+  <select id="gamepadSelect" hidden></select>
+  <select id="gpuSelect" hidden><option value="high-performance">High performance</option></select>
+  <label id="fileLabel" hidden>Open Game <input id="gameFile" type="file" accept=".iso,.cso,.chd,.pbp,.elf,.prx"></label>
+  <label id="runtimeGameLabel" hidden>Load while running <input id="runtimeIsoFile" type="file"></label>
+  <div id="runtime-placeholders" hidden></div>
+  <script>
+    // The original runtime has optional library/settings hooks. Empty hidden nodes
+    // keep those hooks inert while this page exposes only the emulator screen.
+    const runtimeIds = ["EXT_texture_filter_anisotropic", "WEBGL_debug_renderer_info", "WEBGL_multi_draw", "WEBGL_stencil_texturing", "clearLogBtn", "clearStorageBtn", "cloud-upload", "controller select", "controllerchange", "deleteAllSavesBtn", "download", "download-games", "driveActivity", "driveAutoSyncInterval", "driveAutoSyncStatus", "driveAutoSyncToggle", "driveBadge", "driveBadgeText", "driveConnectBtn", "driveDisconnectBtn", "driveDownloadGamesBtn", "driveRefreshBtn", "driveRemoteList", "driveRestoreSavesBtn", "driveUploadGamesBtn", "driveUploadSavesBtn", "existing controller", "exportAllSavesBtn", "exportSavesBtn", "gameInfoCloseBtn", "gameInfoCover", "gameInfoFavoriteBtn", "gameInfoModal", "gameInfoPlayBtn", "gameInfoRows", "gameInfoTitle", "gamepad", "googleClientIdInput", "iDriveAuth", "iDriveFolder", "iDriveRemote", "iNetPort", "iNetServer", "importSaveSlotFile", "importSavesFile", "info", "launch", "libraryCount", "libraryDownloadUrlBtn", "libraryEmpty", "libraryGrid", "libraryImportFile", "libraryPreloadCount", "libraryUrlInput", "logFilter", "networkActivity", "networkEnableToggle", "networkMacInput", "networkNickInput", "networkSaveBtn", "networkServerInput", "networkTestBtn", "networkUseThisHostBtn", "opfsFileList", "panelTabSelect", "panelToggleBtn", "perfPresetBtn", "play", "preload", "refresh", "refreshLibraryBtn", "refreshSavesBtn", "restore-saves", "runtimeGameFile", "runtimeIsoLabel", "save", "saveGoogleClientIdBtn", "savesEmpty", "savesList", "savesStats", "syncNowBtn", "toast", "toggleGoogleClientIdBtn", "trash", "upload", "upload-game", "upload-games", "upload-saves", "upload-slot", "upload-state", "vpad", "vpadToggle"];
+    const inputIds = new Set(["googleClientIdInput","networkServerInput","networkNickInput","networkMacInput","libraryUrlInput","logFilter","driveAutoSyncInterval"]);
+    const checkIds = new Set(["networkEnableToggle","driveAutoSyncToggle"]);
+    const selectIds = new Set(["panelTabSelect"]);
+    const buttonIds = new Set(["clearLogBtn","clearStorageBtn","deleteAllSavesBtn","exportAllSavesBtn","exportSavesBtn","gameInfoCloseBtn","gameInfoFavoriteBtn","gameInfoPlayBtn","libraryDownloadUrlBtn","libraryImportFile","refreshLibraryBtn","refreshSavesBtn","syncNowBtn","toggleGoogleClientIdBtn","saveGoogleClientIdBtn","driveConnectBtn","driveDisconnectBtn","driveDownloadGamesBtn","driveRefreshBtn","driveRestoreSavesBtn","driveUploadGamesBtn","driveUploadSavesBtn","networkSaveBtn","networkTestBtn","networkUseThisHostBtn","perfPresetBtn","panelToggleBtn","vpadToggle"]);
+    for (const id of runtimeIds) {
+      if (document.getElementById(id)) continue;
+      const el = document.createElement(checkIds.has(id) ? "input" : inputIds.has(id) ? "input" : selectIds.has(id) ? "select" : buttonIds.has(id) ? "button" : "div");
+      el.id = id;
+      if (checkIds.has(id)) el.type = "checkbox";
+      if (id === "libraryImportFile" || id === "importSaveSlotFile" || id === "importSavesFile" || id === "runtimeGameFile" || id === "runtimeIsoFile") el.type = "file";
+      el.hidden = true;
+      document.getElementById("runtime-placeholders").append(el);
+    }
+  </script>
+</body>
+</html>

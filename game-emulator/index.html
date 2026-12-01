@@ -2,46 +2,55 @@
 <html lang="en">
   <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#090a0d">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#1c1d20">
     <meta name="description" content="Browse and play your browser game collection.">
     <title>Game Library — FreeDOS Studio</title>
-    <link rel="stylesheet" href="./styles.css">
+    <link rel="stylesheet" href="./library.css">
     <script type="module" src="./menu.js"></script>
   </head>
   <body class="home-page">
-    <header class="home-status-bar">
-      <a class="studio-link" href="../index.html"><span aria-hidden="true">‹</span> FreeDOS Studio</a>
-      <div class="home-profile">
+    <div class="ambient" aria-hidden="true"></div>
+
+    <header class="sys-bar">
+      <div class="profile">
         <span class="profile-avatar" aria-hidden="true">P1</span>
-        <span>Player 1</span>
+        <span class="profile-name">Player 1</span>
       </div>
-      <time id="system-time" class="system-time"></time>
+      <div class="sys-indicators" aria-label="System status">
+        <span id="sys-online" class="sys-item" title="Network">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M2 9a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="19.5" r="1.5" fill="currentColor"/></svg>
+          <span class="sr-only" id="sys-online-text">Online</span>
+        </span>
+        <span id="sys-battery" class="sys-item" title="Battery" hidden>
+          <svg viewBox="0 0 28 14" width="26" height="13" aria-hidden="true"><rect x="1" y="1" width="23" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/><rect id="sys-battery-fill" x="3" y="3" width="19" height="8" rx="1" fill="currentColor"/><rect x="25" y="4.5" width="2" height="5" rx="1" fill="currentColor"/></svg>
+          <span id="sys-battery-text"></span>
+        </span>
+        <time id="system-time" class="system-time"></time>
+      </div>
     </header>
 
-    <main class="home-main">
-      <div class="library-heading">
-        <h1 id="featured-title">Games</h1>
-        <p id="library-status" class="library-status" role="status" aria-live="polite">Loading games…</p>
-      </div>
+    <main class="stage">
+      <section class="carousel" aria-label="Your games">
+        <button id="scroll-left" class="carousel-nav prev" type="button" aria-label="Previous game" tabindex="-1">‹</button>
+        <div id="game-strip" class="track" aria-label="Game tiles"></div>
+        <button id="scroll-right" class="carousel-nav next" type="button" aria-label="Next game" tabindex="-1">›</button>
+      </section>
 
-      <section class="software-section" aria-label="Your games">
-        <div class="software-heading">
-          <h2>All games</h2>
-          <div class="scroll-controls" aria-label="Scroll through games">
-            <button id="scroll-left" type="button" aria-label="Scroll games left" disabled>‹</button>
-            <button id="scroll-right" type="button" aria-label="Scroll games right" disabled>›</button>
-          </div>
-        </div>
-        <div id="game-strip" class="game-strip" aria-label="Game tiles"></div>
-        <p class="navigation-hint"><kbd>←</kbd><kbd>→</kbd> BROWSE <span>·</span> <kbd>ENTER</kbd> OPEN GAME</p>
+      <section class="detail" aria-live="polite">
+        <p id="featured-system" class="detail-system"></p>
+        <h1 id="featured-title">Games</h1>
+        <p id="featured-description" class="detail-description"></p>
+        <p id="library-status" class="library-status" role="status">Loading games…</p>
       </section>
     </main>
 
-    <footer class="home-footer">
-      <a href="../index.html">Back to Studio</a>
-      <button id="refresh-games" type="button">Refresh games</button>
-      <span>Choose a tile to open it in a new tab</span>
+    <footer class="hint-bar">
+      <a class="hint hint-back" href="../index.html" id="hint-studio"><kbd>Esc</kbd><span>Studio</span></a>
+      <button class="hint" id="refresh-games" type="button"><kbd>R</kbd><span>Refresh</span></button>
+      <span class="hint-spacer"></span>
+      <span class="hint hint-static"><kbd>←</kbd><kbd>→</kbd><span>Browse</span></span>
+      <button class="hint hint-primary" id="open-game" type="button"><kbd>Enter</kbd><span>Play</span></button>
     </footer>
   </body>
 </html>
