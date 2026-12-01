@@ -58,3 +58,61 @@ button:focus-visible, a:focus-visible { outline: 2px solid #fff; outline-offset:
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; }
 }
+
+
+.wasm-player {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 56px 12px 18px;
+  overflow: auto;
+  background: #050607;
+}
+.wasm-screen-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+}
+.wasm-screen-label {
+  color: #8b8f98;
+  font: 10px/1.5 ui-monospace, monospace;
+  letter-spacing: .12em;
+}
+.wasm-screen {
+  display: block;
+  width: min(100%, 1100px);
+  max-height: min(68vh, 720px);
+  aspect-ratio: auto;
+  object-fit: contain;
+  image-rendering: pixelated;
+  background: #000;
+}
+.wasm-touch-controls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 7px;
+  width: min(100%, 520px);
+  padding: 8px;
+}
+.wasm-touch-controls button {
+  min-width: 48px;
+  min-height: 42px;
+  border: 1px solid #4b4d53;
+  border-radius: 8px;
+  background: #17191e;
+  color: #f4f4f5;
+  font: 600 11px ui-monospace, monospace;
+  touch-action: none;
+  user-select: none;
+}
+.wasm-touch-controls button:active {
+  background: #373a43;
+  border-color: #aaa;
+}
+
+.wasm-player-nds .wasm-screen { max-height: 34vh; }

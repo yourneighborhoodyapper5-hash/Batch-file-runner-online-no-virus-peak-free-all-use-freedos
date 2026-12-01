@@ -1,0 +1,33 @@
+name: Generate Game Manifest
+
+on:
+  push:
+    paths:
+      - "assets/games/**"
+      - "scripts/generate_game_manifest.py"
+      - ".github/workflows/generate-game-manifest.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Generate manifest
+        run: python3 scripts/generate_game_manifest.py
+
+      - name: Commit updated manifest
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add assets/games/manifest.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Automatically update game manifest"
+            git push
+          fi

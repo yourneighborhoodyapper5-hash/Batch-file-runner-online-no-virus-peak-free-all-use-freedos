@@ -3,7 +3,10 @@
 import { loadGameCatalog, gameAssetUrl } from "./catalog.js";
 
 const SYSTEM_NAMES = {
-  html: "HTML", gb: "Game Boy", gbc: "Game Boy Color", nes: "NES", n64: "Nintendo 64", dos: "DOS"
+  html: "HTML", gb: "Game Boy", gbc: "Game Boy Color", nes: "NES",
+  n64: "Nintendo 64", gba: "Game Boy Advance", snes: "Super Nintendo",
+  genesis: "Sega Genesis", nds: "Nintendo DS", ps1: "PlayStation",
+  psp: "PlayStation Portable", dos: "DOS"
 };
 const $ = selector => document.querySelector(selector);
 const strip = $("#game-strip");
