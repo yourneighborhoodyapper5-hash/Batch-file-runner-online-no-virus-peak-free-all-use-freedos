@@ -7,7 +7,8 @@
   const WIN95_DISK_SIZE = 256 * 1024 * 1024;
   const WIN95_DISK_CHUNK_SIZE = 64 * 1024;
   const WIN95_DATABASE_NAME = "freedos-studio-disks";
-  const WIN95_DISK_STORE = "windows95";
+  const WIN95_DISK_STORE = "win95";
+  const SHARED_DISK_STORE = "shared-data";
   const FLOPPY_SIZE = 1_474_560;
   const SECTOR_SIZE = 512;
   const DATA_START_SECTOR = 33;
@@ -21,6 +22,12 @@
   let diskSaveTimer = 0;
   let diskSavePromise = Promise.resolve();
   const dirtyDiskChunks = new Set();
+  let activeSharedDisk;
+  let sharedDiskSaveStatus;
+  let sharedDiskSetRestorer;
+  let sharedDiskSaveTimer = 0;
+  let sharedDiskSavePromise = Promise.resolve();
+  const dirtySharedDiskChunks = new Set();
 
   function openDiskDatabase() {
     if (!window.indexedDB) {
@@ -28,10 +35,13 @@
     }
     if (!diskDatabasePromise) {
       diskDatabasePromise = new Promise((resolve, reject) => {
-        const request = window.indexedDB.open(WIN95_DATABASE_NAME, 1);
+        const request = window.indexedDB.open(WIN95_DATABASE_NAME, 2);
         request.onupgradeneeded = () => {
           if (!request.result.objectStoreNames.contains(WIN95_DISK_STORE)) {
             request.result.createObjectStore(WIN95_DISK_STORE);
+          }
+          if (!request.result.objectStoreNames.contains(SHARED_DISK_STORE)) {
+            request.result.createObjectStore(SHARED_DISK_STORE);
           }
         };
         request.onsuccess = () => resolve(request.result);
@@ -111,6 +121,134 @@
       transaction.onabort = () => reject(new Error("Loading the Windows 95 disk was aborted."));
     });
     return { buffer, created: false };
+  }
+
+  async function loadSharedDisk(onStatus) {
+    const database = await openDiskDatabase();
+    const transaction = database.transaction(SHARED_DISK_STORE, "readonly");
+    const metadata = await new Promise((resolve, reject) => {
+      const request = transaction.objectStore(SHARED_DISK_STORE).get("metadata");
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(new Error(`Could not read shared DOS storage: ${request.error?.message || "unknown error"}`));
+      transaction.onabort = () => reject(new Error("Reading shared DOS storage was aborted."));
+    });
+    if (metadata && (metadata.version !== 1 || metadata.size !== WIN95_DISK_SIZE ||
+        metadata.chunkSize !== WIN95_DISK_CHUNK_SIZE)) {
+      throw new Error("Shared DOS storage has an unsupported format. Its data was left unchanged.");
+    }
+
+    const buffer = new ArrayBuffer(WIN95_DISK_SIZE);
+    if (!metadata) {
+      await new Promise((resolve, reject) => {
+        const writeTransaction = database.transaction(SHARED_DISK_STORE, "readwrite");
+        writeTransaction.objectStore(SHARED_DISK_STORE).put({
+          version: 1,
+          size: WIN95_DISK_SIZE,
+          chunkSize: WIN95_DISK_CHUNK_SIZE
+        }, "metadata");
+        writeTransaction.oncomplete = resolve;
+        writeTransaction.onerror = () => reject(new Error(`Could not create shared DOS storage: ${writeTransaction.error?.message || "unknown error"}`));
+        writeTransaction.onabort = () => reject(new Error("Creating shared DOS storage was aborted."));
+      });
+      return buffer;
+    }
+
+    onStatus("Loading your shared 256 MiB DOS data disk...");
+    await new Promise((resolve, reject) => {
+      const readTransaction = database.transaction(SHARED_DISK_STORE, "readonly");
+      const request = readTransaction.objectStore(SHARED_DISK_STORE).openCursor();
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) return;
+        if (cursor.key !== "metadata") {
+          const chunkIndex = cursor.key;
+          const chunk = cursor.value;
+          const offset = chunkIndex * WIN95_DISK_CHUNK_SIZE;
+          if (!(chunk instanceof ArrayBuffer) || !Number.isInteger(chunkIndex) || chunkIndex < 0 ||
+              offset + chunk.byteLength > WIN95_DISK_SIZE || chunk.byteLength !== WIN95_DISK_CHUNK_SIZE) {
+            reject(new Error("Shared DOS storage contains an invalid data block. Its data was left unchanged."));
+            return;
+          }
+          new Uint8Array(buffer, offset, chunk.byteLength).set(new Uint8Array(chunk));
+        }
+        cursor.continue();
+      };
+      request.onerror = () => reject(new Error(`Could not load a shared DOS data block: ${request.error?.message || "unknown error"}`));
+      readTransaction.oncomplete = resolve;
+      readTransaction.onerror = () => reject(new Error(`Could not load shared DOS storage: ${readTransaction.error?.message || "unknown error"}`));
+      readTransaction.onabort = () => reject(new Error("Loading shared DOS storage was aborted."));
+    });
+    return buffer;
+  }
+
+  async function writeSharedDiskChunks(chunkIndexes) {
+    if (!activeSharedDisk || !chunkIndexes.length) return;
+    const database = await openDiskDatabase();
+    await new Promise((resolve, reject) => {
+      const transaction = database.transaction(SHARED_DISK_STORE, "readwrite");
+      const store = transaction.objectStore(SHARED_DISK_STORE);
+      for (const chunkIndex of chunkIndexes) {
+        const offset = chunkIndex * WIN95_DISK_CHUNK_SIZE;
+        const chunk = activeSharedDisk.slice(offset, offset + WIN95_DISK_CHUNK_SIZE);
+        if (new Uint8Array(chunk).some(byte => byte !== 0)) store.put(chunk, chunkIndex);
+        else store.delete(chunkIndex);
+      }
+      transaction.oncomplete = resolve;
+      transaction.onerror = () => reject(new Error(`Could not save shared DOS storage: ${transaction.error?.message || "unknown error"}`));
+      transaction.onabort = () => reject(new Error("Saving shared DOS storage was aborted."));
+    });
+  }
+
+  function scheduleSharedDiskSave(offset, byteLength) {
+    if (!activeSharedDisk || byteLength <= 0) return;
+    const firstChunk = Math.floor(offset / WIN95_DISK_CHUNK_SIZE);
+    const lastChunk = Math.floor((offset + byteLength - 1) / WIN95_DISK_CHUNK_SIZE);
+    for (let chunk = firstChunk; chunk <= lastChunk; chunk++) dirtySharedDiskChunks.add(chunk);
+    if (sharedDiskSaveTimer) return;
+    sharedDiskSaveTimer = window.setTimeout(() => {
+      sharedDiskSaveTimer = 0;
+      const chunks = [...dirtySharedDiskChunks];
+      dirtySharedDiskChunks.clear();
+      if (!chunks.length) return;
+      sharedDiskSavePromise = sharedDiskSavePromise.then(() => writeSharedDiskChunks(chunks)).catch(error => {
+        for (const chunk of chunks) dirtySharedDiskChunks.add(chunk);
+        console.error("Could not save shared DOS storage:", error);
+        sharedDiskSaveStatus?.(`Unable to save shared DOS storage: ${error.message}`);
+      });
+    }, 500);
+  }
+
+  async function flushSharedDisk() {
+    if (sharedDiskSaveTimer) {
+      window.clearTimeout(sharedDiskSaveTimer);
+      sharedDiskSaveTimer = 0;
+    }
+    await sharedDiskSavePromise;
+    const chunks = [...dirtySharedDiskChunks];
+    dirtySharedDiskChunks.clear();
+    if (!chunks.length) return;
+    try {
+      await writeSharedDiskChunks(chunks);
+    } catch (error) {
+      for (const chunk of chunks) dirtySharedDiskChunks.add(chunk);
+      sharedDiskSaveStatus?.(`Unable to save shared DOS storage: ${error.message}`);
+      throw error;
+    }
+  }
+
+  function watchSharedDiskWrites(machine) {
+    const disk = machine.v86?.cpu?.devices?.ide?.primary?.slave?.buffer;
+    if (!disk || typeof disk.set !== "function") {
+      throw new Error("The emulator could not attach shared persistent storage.");
+    }
+    const originalSet = disk.set.bind(disk);
+    disk.set = (offset, data, callback) => {
+      originalSet(offset, data, callback);
+      scheduleSharedDiskSave(offset, data.byteLength);
+    };
+    return () => {
+      disk.set = originalSet;
+    };
   }
 
   async function writeWindows95DiskChunks(chunkIndexes) {
@@ -483,16 +621,26 @@
     });
   }
 
-  async function startMachine({ disks, appFiles, memorySize, osName, screen, onStatus, batch = false, startupCommand, persistentWindows95Disk = false }) {
+  async function startMachine({ disks, appFiles, memorySize, osName, screen, onStatus, batch = false, startupCommand, persistentWindows95Disk = false, persistentSharedDisk = true }) {
     if (!window.WebAssembly) throw new Error("This browser does not support WebAssembly.");
     if (!window.V86) throw new Error("The bundled emulator library could not be loaded. Reload the page and try again.");
     if (emulator) await stop();
     const activeRunId = ++runId;
 
     screen.querySelector("canvas").hidden = false;
+    if (persistentSharedDisk) {
+      activeSharedDisk = await loadSharedDisk(onStatus);
+      dirtySharedDiskChunks.clear();
+      sharedDiskSaveStatus = onStatus;
+    }
     onStatus(`Starting the ${osName} virtual machine...`);
     const machineDisks = { ...disks };
-    machineDisks[machineDisks.hda ? "hdb" : "hda"] = { buffer: createAppsDisk(appFiles) };
+    const appDiskDrive = machineDisks.hda ? "hdb" : "hda";
+    machineDisks[appDiskDrive] = { buffer: createAppsDisk(appFiles) };
+    if (persistentSharedDisk) {
+      if (appDiskDrive !== "hda") throw new Error("This boot image leaves no supported drive slot for shared persistent storage.");
+      machineDisks.hdb = { buffer: activeSharedDisk };
+    }
     emulator = new window.V86({
       wasm_path: `${V86_BASE}build/v86.wasm`,
       memory_size: memorySize,
@@ -512,6 +660,7 @@
       throw new Error(`${osName} startup was cancelled.`);
     }
     if (persistentWindows95Disk) diskSetRestorer = watchWindows95DiskWrites(runningEmulator);
+    if (persistentSharedDisk) sharedDiskSetRestorer = watchSharedDiskWrites(runningEmulator);
     onStatus(`Booting ${osName}...`);
     if (batch) {
       const promptFound = await runningEmulator.wait_until_vga_screen_contains("A:\\>", { timeout_msec: 60_000 });
@@ -619,7 +768,8 @@
         osName: "Windows 95",
         screen,
         onStatus,
-        persistentWindows95Disk: true
+        persistentWindows95Disk: true,
+        persistentSharedDisk: false
       });
     } catch (error) {
       try {
@@ -659,6 +809,9 @@
   async function stop() {
     runId++;
     if (!emulator) {
+      if (activeSharedDisk && dirtySharedDiskChunks.size) await flushSharedDisk();
+      activeSharedDisk = null;
+      sharedDiskSaveStatus = null;
       if (activeWindows95Disk && dirtyDiskChunks.size) {
         await flushWindows95Disk();
         activeWindows95Disk = null;
@@ -672,16 +825,21 @@
     try {
       await current.stop();
       if (diskSetRestorer) await flushWindows95Disk();
+      if (sharedDiskSetRestorer) await flushSharedDisk();
     } catch (error) {
       saveError = error;
     } finally {
       diskSetRestorer?.();
       diskSetRestorer = null;
+      sharedDiskSetRestorer?.();
+      sharedDiskSetRestorer = null;
       await current.destroy();
       windows95Floppies = [];
       if (!saveError) {
         activeWindows95Disk = null;
         diskSaveStatus = null;
+        activeSharedDisk = null;
+        sharedDiskSaveStatus = null;
       }
     }
     if (saveError) throw saveError;

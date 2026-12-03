@@ -109,8 +109,14 @@
             <select id="emulator-os">
               <option value="msdos">MS-DOS</option>
               <option value="kolibri">KolibriOS</option>
+              <option value="tinycore">Tiny Core Linux</option>
               <option value="windows95">Windows 95</option>
             </select>
+            <div id="tinycore-media-options" class="tinycore-media-options" hidden>
+              <label for="tinycore-image">Tiny Core Linux ISO image</label>
+              <input id="tinycore-image" type="file" accept=".iso,application/octet-stream">
+              <output id="tinycore-image-summary">No ISO selected.</output>
+            </div>
             <div id="windows95-media-options" class="windows95-media-options" hidden>
               <label for="windows95-floppies">Windows 95 setup floppy images</label>
               <input id="windows95-floppies" type="file" accept=".img,.ima,application/octet-stream" multiple>
@@ -120,7 +126,8 @@
             <output id="emulator-image-name">assets/MS-DOS.img</output>
             <button class="run-button" id="start-emulator" type="button">Start fullscreen emulator</button>
           </div>
-          <p class="emulator-image-note">Extract any archive first, then select the raw .img files from your licensed Windows 95 setup media (Boot.img first). Windows 95 installs to a 256 MiB C: drive stored in this browser; clearing this site's browser data will erase it.</p>
+          <p class="emulator-image-note">Tiny Core boots from a user-selected ISO. DOS systems also receive a shared 256 MiB data disk (D: in DOS, the second hard disk in other systems); format it in the guest OS and save persistent files there. Windows 95 keeps its own persistent C: disk. Clearing this site's browser data erases saved disks.</p>
+          <p class="emulator-image-note">Extract any archive first, then select raw .img files from your licensed Windows 95 setup media (Boot.img first). Use only operating-system images you are licensed to use and distribute.</p>
         </section>
         <div id="dos-screen" class="dos-screen" aria-label="Emulator screen" hidden>
           <div class="dos-text"></div>
@@ -132,7 +139,7 @@
           </div>
         </div>
         <p id="dos-status" class="dos-status" role="status" aria-live="polite">Ready.</p>
-        <p class="dos-note">Only the selected setup floppy and virtual disks are mounted; the emulator cannot access your other local files.</p>
+        <p class="dos-note">Only the selected setup media and virtual disks are mounted; the emulator cannot access your other local files.</p>
       </div>
     </dialog>
   </body>

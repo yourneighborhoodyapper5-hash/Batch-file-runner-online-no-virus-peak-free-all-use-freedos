@@ -113,7 +113,7 @@ const manifestResponse = await fetch(manifestUrl, {
       continue;
     }
     const id = entry;
-    if (!/^[A-Za-z0-9_-]{1,8}$/.test(id) || seenIds.has(id)) {
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(id) || seenIds.has(id)) {
       throw new Error(`Invalid or duplicate game folder name in assets/games/manifest.json: ${id}`);
     }
     seenIds.add(id);

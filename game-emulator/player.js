@@ -9,9 +9,9 @@ const romPlayer = document.querySelector("#rom-player");
 const localRomPlayer = document.querySelector("#local-rom-player");
 const dosPlayer = document.querySelector("#dos-player");
 let activeGame;
-let romUrl;
 let emulatorLoader;
 let stopWasmGame;
+let romUrl;
 let launchId = 0;
 
 function showStatus(message, failed = false) {
@@ -104,21 +104,38 @@ async function startRomGame(game, runId) {
     return;
   }
 
-  // Nintendo 64 remains on the existing EmulatorJS fallback.
-  showStatus("Loading Nintendo 64 emulator runtime and ROM…");
+  // Nintendo 64 uses the locally bundled EmulatorJS runtime and core.
+  showStatus("Loading local Nintendo 64 emulator runtime and ROM…");
   const response = await fetchGameAsset(game, game.rom);
   if (runId !== launchId) return;
   const rom = await response.blob();
   if (runId !== launchId) return;
   if (rom.size > 64 * 1024 * 1024) throw new Error("ROM files must be 64 MB or smaller.");
   romUrl = URL.createObjectURL(rom);
+
+  const emulatorRoot = new URL("../assets/emulatorjs/", document.baseURI);
+  const localCore = new URL("cores/mupen64plus_next-wasm.data", emulatorRoot);
+  const localLegacyCore = new URL("cores/mupen64plus_next-legacy-wasm.data", emulatorRoot);
+  const localCoreReport = new URL("cores/reports/mupen64plus_next.json", emulatorRoot);
+  const [coreResponse, legacyCoreResponse, reportResponse] = await Promise.all([
+    fetch(localCore, { method: "HEAD", cache: "no-store" }),
+    fetch(localLegacyCore, { method: "HEAD", cache: "no-store" }),
+    fetch(localCoreReport, { method: "HEAD", cache: "no-store" })
+  ]);
+  if (!coreResponse.ok) throw new Error("The local N64 core is missing. Make sure mupen64plus_next-wasm.data is in assets/emulatorjs/cores/.");
+  if (!legacyCoreResponse.ok) throw new Error("The local N64 fallback core is missing. Make sure mupen64plus_next-legacy-wasm.data is in assets/emulatorjs/cores/.");
+  if (!reportResponse.ok) throw new Error("The local N64 core report is missing. Make sure mupen64plus_next.json is in assets/emulatorjs/cores/reports/.");
+  if (runId !== launchId) return;
+
   romPlayer.hidden = false;
   window.EJS_player = "#rom-player";
   window.EJS_core = game.system;
   window.EJS_gameUrl = romUrl;
   window.EJS_gameName = game.title;
-  window.EJS_pathtodata = "https://cdn.emulatorjs.org/stable/data/";
+  window.EJS_pathtodata = emulatorRoot.href;
   window.EJS_startOnLoaded = true;
+  window.EJS_threads = false;
+  window.EJS_forceLegacyCores = false;
   window.EJS_color = "#e60012";
   emulatorLoader = document.createElement("script");
   emulatorLoader.src = `${window.EJS_pathtodata}loader.js`;
@@ -127,7 +144,7 @@ async function startRomGame(game, runId) {
     if (runId === launchId) showStatus("Emulator ready. Loading game…");
   };
   emulatorLoader.onerror = () => {
-    if (runId === launchId) showStatus("Could not load the emulator runtime. Check your internet connection.", true);
+    if (runId === launchId) showStatus("Could not load the local emulator runtime or core assets.", true);
   };
   romPlayer.append(emulatorLoader);
 }
@@ -201,6 +218,7 @@ function stopGame() {
   window.EJS_emulator?.gameManager?.exit?.();
   if (emulatorLoader) emulatorLoader.remove();
   if (romUrl) URL.revokeObjectURL(romUrl);
+  romUrl = undefined;
   if (activeGame?.system === "dos") window.FreeDosRunner?.stop();
 }
 

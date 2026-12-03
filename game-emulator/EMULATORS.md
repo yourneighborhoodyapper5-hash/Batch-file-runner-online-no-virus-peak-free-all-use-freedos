@@ -5,7 +5,7 @@ The existing FreeDOS Studio library and player remain the application shell.
 - **Local WASM:** NES, GBC, GBA, SNES, Genesis, NDS, and PS1.
 - **Local existing emulator:** GB through the bundled Binjgb player.
 - **Local PSP:** PPSSPP WebAssembly build, launched in its own minimal full-page player so its required cross-origin isolation service worker can work.
-- **Existing fallback:** N64 still uses the pre-existing EmulatorJS CDN loader.
+- **Local fallback:** N64 uses the bundled EmulatorJS runtime and Mupen64Plus core assets.
 - **Existing runners:** HTML and DOS games are unchanged.
 
 Game folders continue to use `game.json`. Supported `system` values now include
@@ -34,5 +34,7 @@ service worker enables `SharedArrayBuffer`; press **Launch PSP** again after
 that reload.
 
 The WASM adapters and browser integration were assembled from the compiled
-artifacts supplied in this conversation. The archive has been syntax-checked,
-but actual gameplay still needs a browser smoke test with legally obtained ROMs.
+artifacts supplied in this conversation. Nintendo 64 runtime and core assets
+are bundled locally; no EmulatorJS CDN request is required for N64 playback.
+The archive has been syntax-checked, but actual gameplay still needs a browser
+smoke test with legally obtained ROMs.

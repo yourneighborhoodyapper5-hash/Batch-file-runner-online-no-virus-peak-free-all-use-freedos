@@ -2,6 +2,7 @@
   "use strict";
 
   const STORAGE_KEY = "freedos-studio-files-v1";
+  const COMMAND_HISTORY_KEY = "freedos-studio-command-history-v1";
   const DEFAULT_FILES = {
     "START.BAT": "@ECHO OFF\r\nREM Welcome to FreeDOS Studio!\r\nECHO Hello, DOS world!\r\nECHO.\r\nECHO Your batch file is running in the browser.\r\nECHO Type HELP in the prompt to see what you can do.\r\n",
     "README.TXT": "Welcome to FreeDOS Studio!\r\n\r\nEdit START.BAT and click Run batch.\r\nYour files live in this browser's local storage.\r\nType HELP in the command prompt for supported commands.\r\n"
@@ -9,6 +10,7 @@
   const BOOT_IMAGES = {
     msdos: { file: "MS-DOS.img", drive: "fda", name: "MS-DOS", memorySize: 16 * 1024 * 1024 },
     kolibri: { file: "KolibriOS.img", drive: "fda", name: "KolibriOS", memorySize: 32 * 1024 * 1024 },
+    tinycore: { drive: "cdrom", name: "Tiny Core Linux", memorySize: 128 * 1024 * 1024 },
     windows95: { name: "Windows 95", memorySize: 128 * 1024 * 1024 }
   };
   const MAX_BATCH_STEPS = 1000;
@@ -39,11 +41,14 @@
   const windows95FloppySummary = document.querySelector("#windows95-floppy-summary");
   const windows95FloppyControls = document.querySelector("#windows95-floppy-controls");
   const windows95ActiveFloppy = document.querySelector("#windows95-active-floppy");
+  const tinyCoreMediaOptions = document.querySelector("#tinycore-media-options");
+  const tinyCoreImageInput = document.querySelector("#tinycore-image");
+  const tinyCoreImageSummary = document.querySelector("#tinycore-image-summary");
   const files = loadFiles();
   const directories = new Set(["C:\\"]);
   const variables = Object.create(null);
-  const commandHistory = [];
-  let historyIndex = 0;
+  const commandHistory = loadCommandHistory();
+  let historyIndex = commandHistory.length;
   let currentFile = Object.keys(files)[0];
   let currentDirectory = "C:\\";
   let echoEnabled = true;
@@ -63,6 +68,24 @@
       console.warn("Could not load saved DOS files:", error);
     }
     return { ...DEFAULT_FILES };
+  }
+
+  function loadCommandHistory() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(COMMAND_HISTORY_KEY));
+      if (Array.isArray(saved)) return saved.filter(command => typeof command === "string").slice(-100);
+    } catch (error) {
+      console.warn("Could not load saved command history:", error);
+    }
+    return [];
+  }
+
+  function persistCommandHistory() {
+    try {
+      localStorage.setItem(COMMAND_HISTORY_KEY, JSON.stringify(commandHistory.slice(-100)));
+    } catch (error) {
+      console.warn("Could not save command history:", error);
+    }
   }
 
   function isValidFileName(name) {
@@ -489,10 +512,23 @@
 
   function updateEmulatorImageName() {
     const isWindows95 = emulatorOsInput.value === "windows95";
+    const isTinyCore = emulatorOsInput.value === "tinycore";
     windows95MediaOptions.hidden = !isWindows95;
+    tinyCoreMediaOptions.hidden = !isTinyCore;
     emulatorImageName.textContent = isWindows95
       ? "256 MiB persistent C: drive (this browser)"
-      : `assets/${BOOT_IMAGES[emulatorOsInput.value].file}`;
+      : isTinyCore
+        ? tinyCoreImageInput.files[0]?.name || "Select a Tiny Core ISO"
+        : `assets/${BOOT_IMAGES[emulatorOsInput.value].file}`;
+  }
+
+  async function loadSelectedTinyCoreImage() {
+    const file = tinyCoreImageInput.files[0];
+    if (!file) throw new Error("Select a Tiny Core Linux .iso image first.");
+    if (!/\.iso$/i.test(file.name) || file.size < 1024 * 1024 || file.size > 256 * 1024 * 1024) {
+      throw new Error("Choose a Tiny Core .iso image between 1 MB and 256 MB.");
+    }
+    return file.arrayBuffer();
   }
 
   async function loadSelectedWindows95Floppies() {
@@ -617,12 +653,18 @@
     }
     const { file, drive, name: osName, memorySize } = bootImage;
     const isWindows95 = emulatorOsInput.value === "windows95";
+    const isTinyCore = emulatorOsInput.value === "tinycore";
     if (isWindows95 && !windows95FloppyInput.files.length) {
       dosStatus.textContent = "Select the Windows 95 setup floppy .img files first.";
       return;
     }
+    if (isTinyCore && !tinyCoreImageInput.files.length) {
+      dosStatus.textContent = "Select a Tiny Core Linux .iso image first.";
+      return;
+    }
     prepareEmulatorScreen(`${osName.toUpperCase()} EMULATOR`);
-    dosStatus.textContent = isWindows95 ? "Loading Windows 95 setup media..." : `Loading assets/${file}...`;
+    dosStatus.textContent = isWindows95 ? "Loading Windows 95 setup media..."
+      : isTinyCore ? "Loading the selected Tiny Core ISO..." : `Loading assets/${file}...`;
 
     if (typeof dosScreen.requestFullscreen !== "function") {
       dosStatus.textContent = "Fullscreen is unavailable in this browser. The emulator was not started.";
@@ -647,7 +689,8 @@
           dosStatus.textContent = status;
         });
       } else {
-        const image = await loadBootImage(file);
+        const image = isTinyCore ? await loadSelectedTinyCoreImage() : await loadBootImage(file);
+        if (!dosDialog.open) return;
         await window.FreeDosRunner.runImage(image, drive, appFiles, dosScreen, status => {
           dosStatus.textContent = status;
         }, osName, memorySize);
@@ -701,6 +744,7 @@
     printPrompt(text);
     commandHistory.push(text);
     historyIndex = commandHistory.length;
+    persistCommandHistory();
     executeCommand(text);
     renderFiles();
   }
@@ -739,6 +783,10 @@
   });
   document.querySelector("#open-emulators").addEventListener("click", openEmulatorSection);
   emulatorOsInput.addEventListener("change", updateEmulatorImageName);
+  tinyCoreImageInput.addEventListener("change", () => {
+    tinyCoreImageSummary.textContent = tinyCoreImageInput.files[0]?.name || "No ISO selected.";
+    updateEmulatorImageName();
+  });
   windows95FloppyInput.addEventListener("change", () => {
     windows95FloppySummary.textContent = windows95FloppyInput.files.length
       ? `${windows95FloppyInput.files.length} setup floppy image(s) selected.`
