@@ -34,7 +34,7 @@ service worker enables `SharedArrayBuffer`; press **Launch PSP** again after
 that reload.
 
 The WASM adapters and browser integration were assembled from the compiled
-artifacts supplied in this conversation. Nintendo 64 runtime and core assets
-are bundled locally; no EmulatorJS CDN request is required for N64 playback.
-The archive has been syntax-checked, but actual gameplay still needs a browser
-smoke test with legally obtained ROMs.
+artifacts supplied in this conversation. Nintendo 64 runtime, core archives,
+and the 7z extractor required to unpack those cores are bundled locally; no
+EmulatorJS CDN request is required for N64 playback. Actual gameplay still
+needs a browser smoke test with legally obtained ROMs.
