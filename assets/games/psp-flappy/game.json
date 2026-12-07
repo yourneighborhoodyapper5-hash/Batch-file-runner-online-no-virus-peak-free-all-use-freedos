@@ -1,0 +1,8 @@
+{
+  "id": "psp-flappy",
+  "title": "PlayStation Flap Portable",
+  "description": "Community-made Flappy Bird-inspired PSP homebrew game.",
+  "system": "psp",
+  "rom": "EBOOT.PBP",
+  "cover": "ICON0.PNG"
+}

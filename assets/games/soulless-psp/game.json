@@ -1,0 +1,8 @@
+{
+  "id": "soulless-psp",
+  "title": "Soulless",
+  "description": "GPLv3-licensed 2D top-down dungeon-crawler PSP homebrew.",
+  "system": "psp",
+  "rom": "EBOOT.PBP",
+  "cover": "ICON0.PNG"
+}

@@ -1,0 +1,7 @@
+{
+  "id": "birdmans-shooter-psp",
+  "title": "Birdman's Shooter",
+  "description": "Original MIT-licensed Galaga-inspired PSP homebrew game.",
+  "system": "psp",
+  "rom": "EBOOT.PBP"
+}

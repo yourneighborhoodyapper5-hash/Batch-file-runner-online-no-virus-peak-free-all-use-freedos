@@ -23,6 +23,10 @@
   let diskSavePromise = Promise.resolve();
   const dirtyDiskChunks = new Set();
   let activeSharedDisk;
+  let offlineSharedDisk;
+  let offlineSharedDiskPromise;
+  let offlineSharedDiskVersion = 0;
+  let sharedDiskManagerWriteInProgress = false;
   let sharedDiskSaveStatus;
   let sharedDiskSetRestorer;
   let sharedDiskSaveTimer = 0;
@@ -181,15 +185,15 @@
     return buffer;
   }
 
-  async function writeSharedDiskChunks(chunkIndexes) {
-    if (!activeSharedDisk || !chunkIndexes.length) return;
+  async function writeSharedDiskChunks(chunkIndexes, disk = activeSharedDisk) {
+    if (!disk || !chunkIndexes.length) return;
     const database = await openDiskDatabase();
     await new Promise((resolve, reject) => {
       const transaction = database.transaction(SHARED_DISK_STORE, "readwrite");
       const store = transaction.objectStore(SHARED_DISK_STORE);
       for (const chunkIndex of chunkIndexes) {
         const offset = chunkIndex * WIN95_DISK_CHUNK_SIZE;
-        const chunk = activeSharedDisk.slice(offset, offset + WIN95_DISK_CHUNK_SIZE);
+        const chunk = disk.slice(offset, offset + WIN95_DISK_CHUNK_SIZE);
         if (new Uint8Array(chunk).some(byte => byte !== 0)) store.put(chunk, chunkIndex);
         else store.delete(chunkIndex);
       }
@@ -210,11 +214,17 @@
       const chunks = [...dirtySharedDiskChunks];
       dirtySharedDiskChunks.clear();
       if (!chunks.length) return;
-      sharedDiskSavePromise = sharedDiskSavePromise.then(() => writeSharedDiskChunks(chunks)).catch(error => {
-        for (const chunk of chunks) dirtySharedDiskChunks.add(chunk);
-        console.error("Could not save shared DOS storage:", error);
-        sharedDiskSaveStatus?.(`Unable to save shared DOS storage: ${error.message}`);
-      });
+      sharedDiskSaveStatus?.("Saving DOS data disk...");
+      sharedDiskSavePromise = sharedDiskSavePromise
+        .then(async () => {
+          await writeSharedDiskChunks(chunks);
+          sharedDiskSaveStatus?.("DOS data disk saved.");
+        })
+        .catch(error => {
+          for (const chunk of chunks) dirtySharedDiskChunks.add(chunk);
+          console.error("Could not save shared DOS storage:", error);
+          sharedDiskSaveStatus?.(`Unable to save shared DOS storage: ${error.message}`);
+        });
     }, 500);
   }
 
@@ -228,7 +238,9 @@
     dirtySharedDiskChunks.clear();
     if (!chunks.length) return;
     try {
+      sharedDiskSaveStatus?.("Saving DOS data disk...");
       await writeSharedDiskChunks(chunks);
+      sharedDiskSaveStatus?.("DOS data disk saved.");
     } catch (error) {
       for (const chunk of chunks) dirtySharedDiskChunks.add(chunk);
       sharedDiskSaveStatus?.(`Unable to save shared DOS storage: ${error.message}`);
@@ -249,6 +261,59 @@
     return () => {
       disk.set = originalSet;
     };
+  }
+
+  async function getOfflineSharedDisk(onStatus) {
+    if (emulator) throw new Error("Close the running emulator before managing D: files.");
+    if (offlineSharedDisk) return offlineSharedDisk;
+    if (!offlineSharedDiskPromise) {
+      const version = offlineSharedDiskVersion;
+      offlineSharedDiskPromise = loadSharedDisk(onStatus).then(disk => {
+        if (version === offlineSharedDiskVersion) offlineSharedDisk = disk;
+        return disk;
+      }).finally(() => {
+        if (version === offlineSharedDiskVersion) offlineSharedDiskPromise = null;
+      });
+    }
+    return offlineSharedDiskPromise;
+  }
+
+  async function listSharedDiskFiles(onStatus) {
+    return window.DosFat16.list(await getOfflineSharedDisk(onStatus));
+  }
+
+  async function readSharedDiskFile(name, onStatus) {
+    const disk = await getOfflineSharedDisk(onStatus);
+    return { name, bytes: window.DosFat16.readFile(disk, name) };
+  }
+
+  async function importSharedDiskFiles(files, overwrite, onStatus) {
+    if (sharedDiskManagerWriteInProgress) throw new Error("A D: file import is already in progress.");
+    sharedDiskManagerWriteInProgress = true;
+    try {
+      const disk = await getOfflineSharedDisk(onStatus);
+      const result = window.DosFat16.importFiles(disk, files, overwrite);
+      if (result.conflicts) return result;
+
+      const dirtyChunks = new Set();
+      for (const [offset, byteLength] of result.changedRanges) {
+        if (byteLength <= 0) continue;
+        const firstChunk = Math.floor(offset / WIN95_DISK_CHUNK_SIZE);
+        const lastChunk = Math.floor((offset + byteLength - 1) / WIN95_DISK_CHUNK_SIZE);
+        for (let chunk = firstChunk; chunk <= lastChunk; chunk++) dirtyChunks.add(chunk);
+      }
+
+      onStatus(`Saving ${result.imported.length} file(s) to D:...`);
+      await writeSharedDiskChunks([...dirtyChunks], disk);
+      return { imported: result.imported, files: result.files };
+    } catch (error) {
+      offlineSharedDiskVersion++;
+      offlineSharedDisk = null;
+      offlineSharedDiskPromise = null;
+      throw error;
+    } finally {
+      sharedDiskManagerWriteInProgress = false;
+    }
   }
 
   async function writeWindows95DiskChunks(chunkIndexes) {
@@ -481,10 +546,25 @@
     }
 
     let sectorsPerCluster = 1;
-    while (Math.ceil(requiredBytes / (bytesPerSector * sectorsPerCluster)) > 65_000) {
+    let clusterCount;
+    while (true) {
+      const clusterBytes = bytesPerSector * sectorsPerCluster;
+      let requiredClusters = 0;
+      for (const directory of directories) {
+        const entryCount = directory.children.size + 2;
+        requiredClusters += Math.ceil(entryCount * 32 / clusterBytes);
+      }
+      for (const directory of directories) {
+        for (const child of directory.children.values()) {
+          if (!child.directory) {
+            requiredClusters += Math.ceil((child.data?.byteLength || 0) / clusterBytes);
+          }
+        }
+      }
+      clusterCount = Math.max(4_085, requiredClusters);
+      if (clusterCount <= 65_524) break;
       sectorsPerCluster *= 2;
     }
-    let clusterCount = Math.max(4_085, Math.ceil(requiredBytes / (bytesPerSector * sectorsPerCluster)));
     if (clusterCount > 65_524) throw new Error("Files in assets/apps are too large for a DOS FAT16 disk.");
     const fatSectors = Math.ceil((clusterCount + 2) * 2 / bytesPerSector);
     const totalSectors = 1 + fatSectors * 2 + rootSectors + clusterCount * sectorsPerCluster;
@@ -624,7 +704,11 @@
   async function startMachine({ disks, appFiles, memorySize, osName, screen, onStatus, batch = false, startupCommand, persistentWindows95Disk = false, persistentSharedDisk = true }) {
     if (!window.WebAssembly) throw new Error("This browser does not support WebAssembly.");
     if (!window.V86) throw new Error("The bundled emulator library could not be loaded. Reload the page and try again.");
+    if (sharedDiskManagerWriteInProgress) throw new Error("Wait for the D: file import to finish before starting the emulator.");
     if (emulator) await stop();
+    offlineSharedDiskVersion++;
+    offlineSharedDisk = null;
+    offlineSharedDiskPromise = null;
     const activeRunId = ++runId;
 
     screen.querySelector("canvas").hidden = false;
@@ -845,5 +929,16 @@
     if (saveError) throw saveError;
   }
 
-  window.FreeDosRunner = { run, runMsDos, runImage, runWindows95, insertWindows95Floppy, runDosGame, stop };
+  window.FreeDosRunner = {
+    run,
+    runMsDos,
+    runImage,
+    runWindows95,
+    insertWindows95Floppy,
+    runDosGame,
+    listSharedDiskFiles,
+    readSharedDiskFile,
+    importSharedDiskFiles,
+    stop
+  };
 })();

@@ -8,6 +8,7 @@
     <title>FreeDOS Studio</title>
     <link rel="stylesheet" href="./styles.css">
     <script src="./assets/v86/build/libv86.js" defer></script>
+    <script src="./dos-fat16.js" defer></script>
     <script src="./freedos.js" defer></script>
     <script src="./app.js" defer></script>
   </head>
@@ -69,7 +70,7 @@
               <pre class="line-numbers" id="line-numbers" aria-hidden="true">1</pre>
               <textarea id="editor" aria-label="Batch file editor" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off"></textarea>
             </div>
-            <div class="editor-status"><span><i></i> Ready</span><span id="cursor-position">Ln 1, Col 1</span></div>
+            <div class="editor-status"><span><i data-state="saved"></i><span id="save-state" role="status" aria-live="polite">Saved</span></span><span id="cursor-position">Ln 1, Col 1</span></div>
           </section>
 
           <section class="terminal-panel" aria-label="DOS terminal">
@@ -126,7 +127,19 @@
             <output id="emulator-image-name">assets/MS-DOS.img</output>
             <button class="run-button" id="start-emulator" type="button">Start fullscreen emulator</button>
           </div>
-          <p class="emulator-image-note">Tiny Core boots from a user-selected ISO. DOS systems also receive a shared 256 MiB data disk (D: in DOS, the second hard disk in other systems); format it in the guest OS and save persistent files there. Windows 95 keeps its own persistent C: disk. Clearing this site's browser data erases saved disks.</p>
+          <section class="dos-file-manager" aria-labelledby="dos-file-manager-title">
+            <h2 id="dos-file-manager-title">Persistent D: files</h2>
+            <p>Import or export files in the root of your saved DOS data disk. Close the emulator first; D: must be formatted as FAT16.</p>
+            <div class="dos-file-manager-actions">
+              <label for="dos-file-import">Import files</label>
+              <input id="dos-file-import" type="file" multiple>
+              <button id="import-dos-files" type="button">Import to D:</button>
+              <button id="refresh-dos-files" type="button">Refresh file list</button>
+            </div>
+            <p id="dos-file-status" class="dos-file-status" role="status" aria-live="polite">Format D: in FreeDOS, close the emulator, then refresh.</p>
+            <ul id="dos-file-list" class="dos-file-list" aria-label="Files on D:"></ul>
+          </section>
+          <p class="emulator-image-note">Tiny Core boots from a user-selected ISO. DOS systems also receive a shared 256 MiB data disk (D: in DOS, the second hard disk in other systems); format it as FAT16 in FreeDOS to use the file manager below. Close the emulator before importing or exporting files. Windows 95 keeps its own persistent C: disk. Clearing this site's browser data erases saved disks.</p>
           <p class="emulator-image-note">Extract any archive first, then select raw .img files from your licensed Windows 95 setup media (Boot.img first). Use only operating-system images you are licensed to use and distribute.</p>
         </section>
         <div id="dos-screen" class="dos-screen" aria-label="Emulator screen" hidden>

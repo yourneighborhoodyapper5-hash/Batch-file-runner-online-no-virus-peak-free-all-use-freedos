@@ -1,0 +1,7 @@
+{
+  "id": "myfate-ps1",
+  "title": "MyFate",
+  "description": "MIT-licensed PS1 horror homebrew made for the Haunted PS1 2 Minute Jam 2.",
+  "system": "ps1",
+  "rom": "MYFATE.EXE"
+}

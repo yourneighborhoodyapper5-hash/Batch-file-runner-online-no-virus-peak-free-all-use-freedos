@@ -1,0 +1,8 @@
+{
+  "id": "celeste-classic-n64",
+  "title": "Celeste Classic N64",
+  "description": "Community port of Celeste Classic for Nintendo 64.",
+  "system": "n64",
+  "rom": "ccleste.z64",
+  "cover": "cover.png"
+}

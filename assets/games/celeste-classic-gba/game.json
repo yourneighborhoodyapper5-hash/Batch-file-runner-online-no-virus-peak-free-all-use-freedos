@@ -1,0 +1,8 @@
+{
+  "id": "celeste-classic-gba",
+  "title": "Celeste Classic GBA",
+  "description": "Community port of Celeste Classic for Game Boy Advance.",
+  "system": "gba",
+  "rom": "Celeste-Classic-GBA.gba",
+  "cover": "cover.png"
+}

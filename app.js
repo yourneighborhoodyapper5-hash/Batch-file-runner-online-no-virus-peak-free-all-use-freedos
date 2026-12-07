@@ -3,6 +3,7 @@
 
   const STORAGE_KEY = "freedos-studio-files-v1";
   const COMMAND_HISTORY_KEY = "freedos-studio-command-history-v1";
+  const AUTO_SAVE_DELAY_MS = 300;
   const DEFAULT_FILES = {
     "START.BAT": "@ECHO OFF\r\nREM Welcome to FreeDOS Studio!\r\nECHO Hello, DOS world!\r\nECHO.\r\nECHO Your batch file is running in the browser.\r\nECHO Type HELP in the prompt to see what you can do.\r\n",
     "README.TXT": "Welcome to FreeDOS Studio!\r\n\r\nEdit START.BAT and click Run batch.\r\nYour files live in this browser's local storage.\r\nType HELP in the command prompt for supported commands.\r\n"
@@ -27,8 +28,16 @@
   const cursorPosition = document.querySelector("#cursor-position");
   const editorMode = document.querySelector("#editor-mode");
   const unsavedMarker = document.querySelector("#unsaved-marker");
+  const saveState = document.querySelector("#save-state");
+  const saveStateDot = document.querySelector(".editor-status i");
   const fileCount = document.querySelector("#file-count");
   const fileInput = document.querySelector("#import-file-input");
+  const dosFileInput = document.querySelector("#dos-file-import");
+  const dosFileList = document.querySelector("#dos-file-list");
+  const dosFileStatus = document.querySelector("#dos-file-status");
+  const dosFileImportButton = document.querySelector("#import-dos-files");
+  const dosFileRefreshButton = document.querySelector("#refresh-dos-files");
+  const startEmulatorButton = document.querySelector("#start-emulator");
   const dosDialog = document.querySelector("#dos-dialog");
   const dosScreen = document.querySelector("#dos-screen");
   const dosStatus = document.querySelector("#dos-status");
@@ -53,6 +62,7 @@
   let currentDirectory = "C:\\";
   let echoEnabled = true;
   let batchRunning = false;
+  let autoSaveTimer = 0;
 
   function loadFiles() {
     try {
@@ -93,13 +103,24 @@
   }
 
   function persistFiles() {
+    setSaveState("saving");
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(files));
+      setSaveState("saved");
       return true;
     } catch (error) {
+      setSaveState("error", error.message);
       appendOutput(`Unable to save files in this browser: ${error.message}`, "error");
       return false;
     }
+  }
+
+  function setSaveState(state, detail = "") {
+    const labels = { saving: "Saving...", saved: "Saved", error: "Save failed" };
+    saveState.textContent = labels[state];
+    saveState.dataset.state = state;
+    saveState.title = detail;
+    saveStateDot.dataset.state = state;
   }
 
   function appendOutput(text, kind = "") {
@@ -418,10 +439,141 @@
 
   function saveCurrentFile() {
     if (!currentFile) return;
+    window.clearTimeout(autoSaveTimer);
+    autoSaveTimer = 0;
     files[currentFile] = editor.value;
-    persistFiles();
-    unsavedMarker.hidden = true;
+    unsavedMarker.hidden = persistFiles();
     renderFiles();
+  }
+
+  function scheduleCurrentFileSave() {
+    if (!currentFile) return;
+    unsavedMarker.hidden = false;
+    setSaveState("saving");
+    window.clearTimeout(autoSaveTimer);
+    autoSaveTimer = window.setTimeout(() => {
+      autoSaveTimer = 0;
+      files[currentFile] = editor.value;
+      unsavedMarker.hidden = persistFiles();
+      renderFiles();
+    }, AUTO_SAVE_DELAY_MS);
+  }
+
+  function setDosFileStatus(message, failed = false) {
+    dosFileStatus.textContent = message;
+    dosFileStatus.classList.toggle("error", failed);
+  }
+
+  function renderDosFiles(filesOnDisk) {
+    dosFileList.replaceChildren();
+    if (!filesOnDisk.length) {
+      const empty = document.createElement("li");
+      empty.textContent = "No files in D:\\";
+      dosFileList.append(empty);
+      return;
+    }
+
+    for (const file of filesOnDisk) {
+      const row = document.createElement("li");
+      const name = document.createElement("span");
+      name.textContent = `${file.name} (${formatBytes(file.size)})`;
+      const exportButton = document.createElement("button");
+      exportButton.type = "button";
+      exportButton.textContent = "Export";
+      exportButton.setAttribute("aria-label", `Export ${file.name} from D:`);
+      exportButton.addEventListener("click", () => exportDosFile(file.name));
+      row.append(name, exportButton);
+      dosFileList.append(row);
+    }
+  }
+
+  function formatBytes(bytes) {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
+  async function refreshDosFiles() {
+    dosFileRefreshButton.disabled = true;
+    setDosFileStatus("Loading D: files...");
+    try {
+      const filesOnDisk = await window.FreeDosRunner.listSharedDiskFiles(setDosFileStatus);
+      renderDosFiles(filesOnDisk);
+      setDosFileStatus(`Loaded ${filesOnDisk.length} file(s) from D:.`);
+    } catch (error) {
+      dosFileList.replaceChildren();
+      setDosFileStatus(error.message, true);
+    } finally {
+      dosFileRefreshButton.disabled = false;
+    }
+  }
+
+  async function exportDosFile(name) {
+    setDosFileStatus(`Loading ${name} from D:...`);
+    try {
+      const file = await window.FreeDosRunner.readSharedDiskFile(name, setDosFileStatus);
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(new Blob([file.bytes], { type: "application/octet-stream" }));
+      link.download = file.name;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(link.href), 0);
+      setDosFileStatus(`Exported ${name}.`);
+    } catch (error) {
+      setDosFileStatus(error.message, true);
+    }
+  }
+
+  async function importDosFiles() {
+    const selectedFiles = [...dosFileInput.files];
+    if (!selectedFiles.length) {
+      setDosFileStatus("Choose one or more files to import.", true);
+      return;
+    }
+    const totalBytes = selectedFiles.reduce((total, file) => total + file.size, 0);
+    if (totalBytes > 64 * 1024 * 1024) {
+      setDosFileStatus("Choose files totaling 64 MB or less per import.", true);
+      return;
+    }
+
+    dosFileImportButton.disabled = true;
+    dosFileInput.disabled = true;
+    startEmulatorButton.disabled = true;
+    setDosFileStatus("Reading selected files...");
+    try {
+      const filesToImport = await Promise.all(selectedFiles.map(async file => ({
+        name: file.name,
+        data: await file.arrayBuffer()
+      })));
+      let result = await window.FreeDosRunner.importSharedDiskFiles(
+        filesToImport, false, setDosFileStatus
+      );
+      if (result.conflicts?.length) {
+        const names = result.conflicts.slice(0, 10).join(", ");
+        const more = result.conflicts.length > 10 ? ` and ${result.conflicts.length - 10} more` : "";
+        if (!window.confirm(`Replace existing file(s) on D:? ${names}${more}`)) {
+          setDosFileStatus("Import cancelled; existing files were not changed.");
+          return;
+        }
+        result = await window.FreeDosRunner.importSharedDiskFiles(
+          filesToImport, true, setDosFileStatus
+        );
+      }
+      renderDosFiles(result.files);
+      const renamed = result.imported.filter(file => file.sourceName.toUpperCase() !== file.name);
+      const renameNote = renamed.length
+        ? ` DOS names: ${renamed.map(file => `${file.sourceName} -> ${file.name}`).join(", ")}.`
+        : "";
+      setDosFileStatus(`Saved ${result.imported.length} file(s) to D:.${renameNote}`);
+    } catch (error) {
+      setDosFileStatus(error.message, true);
+    } finally {
+      dosFileImportButton.disabled = false;
+      dosFileInput.disabled = false;
+      startEmulatorButton.disabled = false;
+      dosFileInput.value = "";
+    }
   }
 
   function createFile() {
@@ -794,7 +946,9 @@
   });
   document.querySelector("#insert-windows95-floppy").addEventListener("click", insertSelectedWindows95Floppy);
   updateEmulatorImageName();
-  document.querySelector("#start-emulator").addEventListener("click", startSelectedEmulator);
+  startEmulatorButton.addEventListener("click", startSelectedEmulator);
+  dosFileImportButton.addEventListener("click", importDosFiles);
+  dosFileRefreshButton.addEventListener("click", refreshDosFiles);
   document.querySelector("#close-dos").addEventListener("click", closeFreeDos);
   dosDialog.addEventListener("cancel", event => {
     event.preventDefault();
@@ -820,9 +974,10 @@
     commandInput.value = "";
   });
   editor.addEventListener("input", () => {
-    unsavedMarker.hidden = false;
     updateEditorMeta();
+    scheduleCurrentFileSave();
   });
+  window.addEventListener("pagehide", saveCurrentFile);
   editor.addEventListener("click", updateEditorMeta);
   editor.addEventListener("keyup", updateEditorMeta);
   editor.addEventListener("scroll", () => { lineNumbers.scrollTop = editor.scrollTop; });

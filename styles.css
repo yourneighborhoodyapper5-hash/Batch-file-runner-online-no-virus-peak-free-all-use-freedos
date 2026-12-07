@@ -328,6 +328,12 @@ main { width: 100%; height: calc(100dvh - 36px); }
 }
 .editor-status > span:first-child { display: flex; align-items: center; gap: 6px; }
 .editor-status i { width: 6px; height: 6px; display: inline-block; border-radius: 50%; background: #858585; }
+.editor-status i[data-state="saved"], #save-state[data-state="saved"] { color: #4ec9b0; }
+.editor-status i[data-state="saved"] { background: #4ec9b0; }
+.editor-status i[data-state="saving"], #save-state[data-state="saving"] { color: #dcdcaa; }
+.editor-status i[data-state="saving"] { background: #dcdcaa; }
+.editor-status i[data-state="error"], #save-state[data-state="error"] { color: #f48771; }
+.editor-status i[data-state="error"] { background: #f48771; }
 
 .terminal-panel {
   grid-column: 3;
@@ -477,6 +483,29 @@ main { width: 100%; height: calc(100dvh - 36px); }
 .emulator-controls .run-button { justify-self: start; margin-top: 8px; }
 .run-button:disabled { border-color: #444; background: #333; color: #858585; cursor: not-allowed; }
 .emulator-options .emulator-image-note { margin-top: 22px; color: #858585; font-size: 11px; }
+.dos-file-manager { max-width: 720px; margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--border); }
+.dos-file-manager h2 { margin: 0 0 8px; color: #ddd; font-size: 14px; font-weight: 500; }
+.dos-file-manager > p { color: #999; font-size: 11px; line-height: 1.5; }
+.dos-file-manager-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.dos-file-manager-actions label { color: #bdbdbd; font: 10px var(--mono); }
+.dos-file-manager-actions input { max-width: 100%; color: #bdbdbd; font-size: 11px; }
+.dos-file-manager-actions button, .dos-file-list button {
+  min-height: 32px;
+  padding: 5px 9px;
+  border: 1px solid #484848;
+  border-radius: 3px;
+  background: #252525;
+  color: #ddd;
+  font: 10px var(--mono);
+  cursor: pointer;
+}
+.dos-file-manager-actions button:disabled, .dos-file-list button:disabled { opacity: .55; cursor: not-allowed; }
+.dos-file-status { min-height: 1em; margin: 10px 0 4px; color: #75beff !important; }
+.dos-file-status.error { color: #f48771 !important; }
+.dos-file-list { display: grid; gap: 6px; max-width: 520px; margin: 8px 0 0; padding: 0; list-style: none; }
+.dos-file-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: #ccc; font: 11px var(--mono); }
+.dos-file-list li span { overflow-wrap: anywhere; }
+.dos-file-list li button { flex: 0 0 auto; }
 .game-library-link {
   display: inline-flex;
   align-items: center;

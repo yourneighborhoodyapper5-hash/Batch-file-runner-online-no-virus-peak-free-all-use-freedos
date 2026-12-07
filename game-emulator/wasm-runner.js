@@ -130,7 +130,7 @@ export async function startWasmGame({ system, bytes, game, container, status }) 
 
   status(`Loading local ${system.toUpperCase()} WebAssembly core…`);
   const { m, Core, stereo } = await load();
-  await m.default();
+  const wasmExports = await m.default();
   const core = new Core();
 
   try {
@@ -298,7 +298,7 @@ export async function startWasmGame({ system, bytes, game, container, status }) 
   }
 
   function present(screen, data, width, height) {
-    if (!width || !height || !data?.length) return;
+    if (!width || !height) return;
     if (screen.canvas.width !== width || screen.canvas.height !== height) {
       screen.canvas.width = width;
       screen.canvas.height = height;
@@ -306,6 +306,19 @@ export async function startWasmGame({ system, bytes, game, container, status }) 
     if (!screen.imageData || screen.imageData.width !== width || screen.imageData.height !== height) {
       screen.imageData = new ImageData(width, height);
     }
+
+    if (wasmExports?.memory?.buffer) {
+      const ptr = core.framebuffer_ptr?.();
+      const len = core.framebuffer_len?.();
+      if (ptr !== undefined && len) {
+        const view = new Uint8Array(wasmExports.memory.buffer, ptr, len);
+        screen.imageData.data.set(view);
+        screen.ctx.putImageData(screen.imageData, 0, 0);
+        return;
+      }
+    }
+
+    if (!data?.length) return;
     screen.imageData.data.set(data);
     screen.ctx.putImageData(screen.imageData, 0, 0);
   }
@@ -317,7 +330,8 @@ export async function startWasmGame({ system, bytes, game, container, status }) 
     } else {
       const width = core.width();
       const height = core.height();
-      present(screens[0], core.framebuffer(), width, height);
+      const data = system === "gba" || system === "gbc" ? null : core.framebuffer();
+      present(screens[0], data, width, height);
     }
   }
 
