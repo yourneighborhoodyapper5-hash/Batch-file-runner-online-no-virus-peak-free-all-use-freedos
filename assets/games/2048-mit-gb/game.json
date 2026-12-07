@@ -1,0 +1,7 @@
+{
+  "id": "2048-mit-gb",
+  "title": "2048 GB",
+  "description": "MIT-licensed 2048 port for Game Boy.",
+  "system": "gb",
+  "rom": "2048.gb"
+}

@@ -1,0 +1,7 @@
+{
+  "id": "nova-the-squirrel",
+  "title": "Nova the Squirrel",
+  "description": "GPL-licensed open-source NES platformer.",
+  "system": "nes",
+  "rom": "nova.nes"
+}

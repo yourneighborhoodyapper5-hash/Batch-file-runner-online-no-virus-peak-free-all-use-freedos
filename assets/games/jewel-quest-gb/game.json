@@ -1,0 +1,7 @@
+{
+  "id": "jewel-quest-gb",
+  "title": "Jewel Quest GB",
+  "description": "GPL-licensed community jewel puzzle game for Game Boy.",
+  "system": "gb",
+  "rom": "JEWELQ.GB"
+}

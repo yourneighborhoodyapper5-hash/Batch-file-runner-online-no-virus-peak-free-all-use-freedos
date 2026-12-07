@@ -1,0 +1,7 @@
+{
+  "id": "2048-unlicense-gb",
+  "title": "2048 GB Unlicense",
+  "description": "Unlicense community 2048 port for Game Boy.",
+  "system": "gb",
+  "rom": "2048.gb"
+}

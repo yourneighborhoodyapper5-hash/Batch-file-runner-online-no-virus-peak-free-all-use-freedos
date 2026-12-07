@@ -1,0 +1,7 @@
+{
+  "id": "tuff-nes",
+  "title": "Tuff NES",
+  "description": "Community open NES platformer project.",
+  "system": "nes",
+  "rom": "tuff.nes"
+}

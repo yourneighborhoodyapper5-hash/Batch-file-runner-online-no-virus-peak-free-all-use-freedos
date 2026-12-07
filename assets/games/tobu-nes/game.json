@@ -1,0 +1,7 @@
+{
+  "id": "tobu-nes",
+  "title": "TobuTobuNES",
+  "description": "Unlicense community NES port of Tobu Tobu Girl.",
+  "system": "nes",
+  "rom": "TOBUNES.NES"
+}

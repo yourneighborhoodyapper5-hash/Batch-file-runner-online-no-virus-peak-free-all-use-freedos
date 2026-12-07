@@ -1,0 +1,7 @@
+{
+  "id": "2048-nes",
+  "title": "2048 NES",
+  "description": "Unlicense community 2048 port for NES.",
+  "system": "nes",
+  "rom": "2048.nes"
+}
