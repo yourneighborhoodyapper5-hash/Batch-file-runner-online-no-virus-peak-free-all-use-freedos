@@ -447,6 +447,7 @@ main { width: 100%; height: calc(100dvh - 36px); }
   color: var(--text);
   box-shadow: 0 24px 80px rgba(0,0,0,.65);
 }
+.dos-dialog.linux-terminal-dialog { width: min(820px, calc(100% - 28px)); }
 .dos-dialog::backdrop { background: rgba(0,0,0,.76); backdrop-filter: blur(3px); }
 .dos-dialog-content { padding: 12px; }
 .dos-dialog-heading { height: 34px; display: flex; align-items: center; justify-content: space-between; color: #bdbdbd; font: 10px var(--mono); }
@@ -456,7 +457,22 @@ main { width: 100%; height: calc(100dvh - 36px); }
 .dos-screen { position: relative; min-height: min(360px, 55dvh); max-height: 60dvh; display: grid; place-items: center; overflow: auto; padding: 12px; background: #000; color: #d4d4d4; }
 .dos-screen > .dos-text { min-width: 100%; white-space: pre; font: 14px/14px var(--mono); }
 .dos-screen canvas { max-width: 100%; max-height: 100%; height: auto; image-rendering: pixelated; }
+.dos-screen.linux-terminal { min-height: 0; height: min(410px, 55dvh); max-height: 55dvh; padding: 8px; place-items: start; overflow: auto; }
+.dos-screen.linux-terminal canvas { max-width: none; max-height: none; height: auto; image-rendering: pixelated; }
 .dos-screen .windows95-floppy-controls { position: absolute; z-index: 1; top: 12px; right: 12px; display: flex; align-items: center; gap: 8px; padding: 8px; border: 1px solid #484848; border-radius: 3px; background: rgba(21, 21, 21, .94); font: 10px var(--mono); }
+.dos-desktop-tools { border: 1px solid #3b3b3b; background: #171717; }
+.dos-desktop-tools[hidden], .dos-app-explorer[hidden] { display: none; }
+.dos-desktop-toolbar { min-height: 38px; display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-bottom: 1px solid #383838; }
+.dos-desktop-brand { margin-right: 6px; color: #aaa; font: 10px var(--mono); }
+.dos-desktop-toolbar button, .dos-app-file-list button { min-height: 27px; padding: 4px 9px; border: 1px solid #414141; border-radius: 3px; background: #252525; color: #ddd; font: 10px var(--mono); cursor: pointer; }
+.dos-desktop-toolbar button[aria-pressed="true"] { border-color: #75beff; color: #fff; }
+.dos-desktop-path { margin-left: auto; color: #888; font: 10px var(--mono); }
+.dos-app-explorer { max-height: 260px; overflow: auto; padding: 10px; background: #111; }
+.dos-app-explorer-heading { display: flex; justify-content: space-between; gap: 10px; color: #ddd; font: 11px var(--mono); }
+.dos-app-explorer-heading span { color: #888; }
+.dos-app-file-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 5px; margin: 10px 0 0; padding: 0; list-style: none; }
+.dos-app-file-list li { min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 7px; border: 1px solid #292929; color: #ccc; font: 10px var(--mono); }
+.dos-app-file-list li span { min-width: 0; overflow-wrap: anywhere; }
 .windows95-floppy-controls[hidden], .windows95-media-options[hidden], .tinycore-media-options[hidden] { display: none; }
 .windows95-floppy-controls select, .windows95-floppy-controls button { max-width: min(240px, 35vw); padding: 5px 7px; border: 1px solid #484848; border-radius: 3px; background: #252525; color: #ddd; font: inherit; }
 .dos-status { margin: 10px 0 4px; color: #75beff; font: 10px var(--mono); }
@@ -481,6 +497,11 @@ main { width: 100%; height: calc(100dvh - 36px); }
 .windows95-media-options input, .tinycore-media-options input { max-width: 100%; color: #bdbdbd; font-size: 11px; }
 .emulator-controls output { overflow-wrap: anywhere; }
 .emulator-controls .run-button { justify-self: start; margin-top: 8px; }
+.dos-settings { border: 1px solid #383838; border-radius: 4px; padding: 8px 10px; }
+.dos-settings summary { color: #ddd; font: 11px var(--mono); cursor: pointer; }
+.dos-setting-row { display: flex; align-items: center; gap: 8px; margin-top: 10px; color: #ddd !important; }
+.dos-setting-row input { accent-color: #75beff; }
+.dos-settings p { margin: 7px 0 0; font-size: 10px !important; }
 .run-button:disabled { border-color: #444; background: #333; color: #858585; cursor: not-allowed; }
 .emulator-options .emulator-image-note { margin-top: 22px; color: #858585; font-size: 11px; }
 .dos-file-manager { max-width: 720px; margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--border); }

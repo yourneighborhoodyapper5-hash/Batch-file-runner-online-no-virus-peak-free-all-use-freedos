@@ -3,6 +3,7 @@
 
   const STORAGE_KEY = "freedos-studio-files-v1";
   const COMMAND_HISTORY_KEY = "freedos-studio-command-history-v1";
+  const MOUSE_SETTING_KEY = "freedos-studio-mouse-enabled-v1";
   const AUTO_SAVE_DELAY_MS = 300;
   const DEFAULT_FILES = {
     "START.BAT": "@ECHO OFF\r\nREM Welcome to FreeDOS Studio!\r\nECHO Hello, DOS world!\r\nECHO.\r\nECHO Your batch file is running in the browser.\r\nECHO Type HELP in the prompt to see what you can do.\r\n",
@@ -11,7 +12,7 @@
   const BOOT_IMAGES = {
     msdos: { file: "MS-DOS.img", drive: "fda", name: "MS-DOS", memorySize: 16 * 1024 * 1024 },
     kolibri: { file: "KolibriOS.img", drive: "fda", name: "KolibriOS", memorySize: 32 * 1024 * 1024 },
-    tinycore: { drive: "cdrom", name: "Tiny Core Linux", memorySize: 128 * 1024 * 1024 },
+    tinycore: { file: "Core-16.2.iso", drive: "cdrom", name: "Tiny Core Linux", memorySize: 128 * 1024 * 1024 },
     windows95: { name: "Windows 95", memorySize: 128 * 1024 * 1024 }
   };
   const MAX_BATCH_STEPS = 1000;
@@ -51,8 +52,23 @@
   const windows95FloppyControls = document.querySelector("#windows95-floppy-controls");
   const windows95ActiveFloppy = document.querySelector("#windows95-active-floppy");
   const tinyCoreMediaOptions = document.querySelector("#tinycore-media-options");
-  const tinyCoreImageInput = document.querySelector("#tinycore-image");
-  const tinyCoreImageSummary = document.querySelector("#tinycore-image-summary");
+  const dosMouseInput = document.querySelector("#dos-mouse-enabled");
+  const desktopWindow = document.querySelector("#studio-window");
+  const startButton = document.querySelector("#start-button");
+  const startMenu = document.querySelector("#start-menu");
+  const taskbarStudio = document.querySelector("#taskbar-studio");
+  const desktopClock = document.querySelector("#desktop-clock");
+  const dosDesktopTools = document.querySelector("#dos-desktop-tools");
+  const dosExplorerView = document.querySelector("#dos-explorer-view");
+  const dosTerminalView = document.querySelector("#dos-terminal-view");
+  const dosAppExplorer = document.querySelector("#dos-app-explorer");
+  const dosAppFileList = document.querySelector("#dos-app-file-list");
+  let dosMouseEnabled = true;
+  try {
+    const savedMouseSetting = localStorage.getItem(MOUSE_SETTING_KEY);
+    if (savedMouseSetting !== null) dosMouseEnabled = savedMouseSetting === "true";
+  } catch {}
+  dosMouseInput.checked = dosMouseEnabled;
   const files = loadFiles();
   const directories = new Set(["C:\\"]);
   const variables = Object.create(null);
@@ -631,9 +647,14 @@
     dosDialog.showModal();
     try {
       const appFiles = await loadAppsDirectory();
+      renderDosAppFiles(appFiles);
+      dosDesktopTools.hidden = false;
+      dosAppExplorer.hidden = true;
+      dosExplorerView.setAttribute("aria-pressed", "false");
+      dosTerminalView.setAttribute("aria-pressed", "true");
       await window.FreeDosRunner.run(files[currentFile], appFiles, dosScreen, status => {
         dosStatus.textContent = status;
-      });
+      }, dosMouseEnabled);
     } catch (error) {
       console.error("Could not start FreeDOS:", error);
       dosStatus.textContent = `Unable to start FreeDOS: ${error.message}`;
@@ -642,8 +663,10 @@
 
   function prepareEmulatorScreen(title) {
     document.querySelector("#dos-dialog-title").textContent = title;
+    dosDialog.classList.toggle("linux-terminal-dialog", title.startsWith("TINY CORE"));
     emulatorOptions.hidden = true;
     dosScreen.hidden = false;
+    dosDesktopTools.hidden = !title.startsWith("FREEDOS");
     dosStatus.hidden = false;
     dosNote.hidden = false;
     dosScreen.querySelector(".dos-text").textContent = "";
@@ -651,8 +674,40 @@
     windows95FloppyControls.hidden = true;
   }
 
+  function renderDosAppFiles(appFiles) {
+    dosAppFileList.replaceChildren();
+    for (const file of appFiles) {
+      const item = document.createElement("li");
+      const name = document.createElement("span");
+      name.textContent = file.path;
+      item.append(name);
+
+      const executable = /\.(?:BAT|CMD|COM|EXE)$/i.test(file.path) &&
+        file.path.split("/").every(part => /^[A-Za-z0-9_-]{1,8}(?:\.[A-Za-z0-9]{1,3})?$/.test(part));
+      if (executable) {
+        const launch = document.createElement("button");
+        launch.type = "button";
+        launch.textContent = "Run";
+        launch.addEventListener("click", () => {
+          try {
+            window.FreeDosRunner.runDosApp(file.path);
+            dosAppExplorer.hidden = true;
+            dosExplorerView.setAttribute("aria-pressed", "false");
+            dosTerminalView.setAttribute("aria-pressed", "true");
+          } catch (error) {
+            dosStatus.textContent = error.message;
+          }
+        });
+        item.append(launch);
+      }
+      dosAppFileList.append(item);
+    }
+  }
+
   function openEmulatorSection() {
     document.querySelector("#dos-dialog-title").textContent = "EMULATOR SECTION";
+    dosDialog.classList.remove("linux-terminal-dialog");
+    dosScreen.classList.remove("linux-terminal");
     emulatorOptions.hidden = false;
     dosScreen.hidden = true;
     dosStatus.hidden = false;
@@ -660,6 +715,55 @@
     updateEmulatorImageName();
     dosStatus.textContent = "Ready.";
     if (!dosDialog.open) dosDialog.showModal();
+  }
+
+  function closeStartMenu() {
+    startMenu.hidden = true;
+    startButton.setAttribute("aria-expanded", "false");
+  }
+
+  function restoreStudio() {
+    desktopWindow.classList.remove("minimized");
+    taskbarStudio.classList.add("active");
+    closeStartMenu();
+  }
+
+  function openStudioExplorer() {
+    restoreStudio();
+    if (workspace.classList.contains("explorer-collapsed")) {
+      workspace.classList.remove("explorer-collapsed");
+      explorerToggle.classList.add("active");
+      explorerToggle.setAttribute("aria-pressed", "true");
+    }
+  }
+
+  function updateDesktopClock() {
+    desktopClock.textContent = new Intl.DateTimeFormat(undefined, {
+      hour: "numeric",
+      minute: "2-digit"
+    }).format(new Date());
+  }
+
+  function enableWindowDragging() {
+    const titlebar = document.querySelector(".topbar");
+    let drag = null;
+    titlebar.addEventListener("pointerdown", event => {
+      if (event.button !== 0 || event.target.closest("button, a")) return;
+      if (desktopWindow.classList.contains("maximized")) return;
+      const rect = desktopWindow.getBoundingClientRect();
+      drag = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+      titlebar.setPointerCapture(event.pointerId);
+    });
+    titlebar.addEventListener("pointermove", event => {
+      if (!drag) return;
+      const left = Math.max(0, Math.min(window.innerWidth - 180, event.clientX - drag.x));
+      const top = Math.max(0, Math.min(window.innerHeight - 80, event.clientY - drag.y));
+      desktopWindow.style.left = `${left}px`;
+      desktopWindow.style.top = `${top}px`;
+    });
+    const stopDragging = () => { drag = null; };
+    titlebar.addEventListener("pointerup", stopDragging);
+    titlebar.addEventListener("pointercancel", stopDragging);
   }
 
   function updateEmulatorImageName() {
@@ -670,17 +774,8 @@
     emulatorImageName.textContent = isWindows95
       ? "256 MiB persistent C: drive (this browser)"
       : isTinyCore
-        ? tinyCoreImageInput.files[0]?.name || "Select a Tiny Core ISO"
+        ? "assets/Core-16.2.iso (bundled Linux terminal)"
         : `assets/${BOOT_IMAGES[emulatorOsInput.value].file}`;
-  }
-
-  async function loadSelectedTinyCoreImage() {
-    const file = tinyCoreImageInput.files[0];
-    if (!file) throw new Error("Select a Tiny Core Linux .iso image first.");
-    if (!/\.iso$/i.test(file.name) || file.size < 1024 * 1024 || file.size > 256 * 1024 * 1024) {
-      throw new Error("Choose a Tiny Core .iso image between 1 MB and 256 MB.");
-    }
-    return file.arrayBuffer();
   }
 
   async function loadSelectedWindows95Floppies() {
@@ -790,7 +885,7 @@
       if (!dosDialog.open) return;
       await window.FreeDosRunner.runMsDos(files[currentFile], image, appFiles, dosScreen, status => {
         dosStatus.textContent = status;
-      });
+      }, dosMouseEnabled);
     } catch (error) {
       console.error("Could not start MS-DOS:", error);
       dosStatus.textContent = `Unable to start MS-DOS: ${error.message}`;
@@ -810,28 +905,27 @@
       dosStatus.textContent = "Select the Windows 95 setup floppy .img files first.";
       return;
     }
-    if (isTinyCore && !tinyCoreImageInput.files.length) {
-      dosStatus.textContent = "Select a Tiny Core Linux .iso image first.";
-      return;
-    }
     prepareEmulatorScreen(`${osName.toUpperCase()} EMULATOR`);
+    dosScreen.classList.toggle("linux-terminal", isTinyCore);
     dosStatus.textContent = isWindows95 ? "Loading Windows 95 setup media..."
-      : isTinyCore ? "Loading the selected Tiny Core ISO..." : `Loading assets/${file}...`;
+      : isTinyCore ? "Starting Tiny Core Linux text console..." : `Loading assets/${file}...`;
 
-    if (typeof dosScreen.requestFullscreen !== "function") {
+    if (!isTinyCore && typeof dosScreen.requestFullscreen !== "function") {
       dosStatus.textContent = "Fullscreen is unavailable in this browser. The emulator was not started.";
       return;
     }
-    try {
-      await dosScreen.requestFullscreen();
-    } catch (error) {
-      console.warn("Could not enter fullscreen mode:", error);
-      dosStatus.textContent = `Could not enter fullscreen mode: ${error.message}`;
-      return;
+    if (!isTinyCore) {
+      try {
+        await dosScreen.requestFullscreen();
+      } catch (error) {
+        console.warn("Could not enter fullscreen mode:", error);
+        dosStatus.textContent = `Could not enter fullscreen mode: ${error.message}`;
+        return;
+      }
     }
 
     try {
-      const appFiles = await loadAppsDirectory();
+      const appFiles = isTinyCore ? [] : await loadAppsDirectory();
       if (!dosDialog.open) return;
       if (isWindows95) {
         const floppies = await loadSelectedWindows95Floppies();
@@ -841,11 +935,11 @@
           dosStatus.textContent = status;
         });
       } else {
-        const image = isTinyCore ? await loadSelectedTinyCoreImage() : await loadBootImage(file);
+        const image = await loadBootImage(file);
         if (!dosDialog.open) return;
         await window.FreeDosRunner.runImage(image, drive, appFiles, dosScreen, status => {
           dosStatus.textContent = status;
-        }, osName, memorySize);
+        }, osName, memorySize, !isTinyCore, dosMouseEnabled);
       }
     } catch (error) {
       console.error(`Could not start ${osName}:`, error);
@@ -934,11 +1028,67 @@
     runInMsDos();
   });
   document.querySelector("#open-emulators").addEventListener("click", openEmulatorSection);
-  emulatorOsInput.addEventListener("change", updateEmulatorImageName);
-  tinyCoreImageInput.addEventListener("change", () => {
-    tinyCoreImageSummary.textContent = tinyCoreImageInput.files[0]?.name || "No ISO selected.";
-    updateEmulatorImageName();
+  startButton.addEventListener("click", () => {
+    startMenu.hidden = !startMenu.hidden;
+    startButton.setAttribute("aria-expanded", String(!startMenu.hidden));
   });
+  document.addEventListener("pointerdown", event => {
+    if (!startMenu.hidden && !startMenu.contains(event.target) && !startButton.contains(event.target)) closeStartMenu();
+  });
+  document.querySelector("#start-open-studio").addEventListener("click", restoreStudio);
+  taskbarStudio.addEventListener("click", restoreStudio);
+  document.querySelector("#minimize-studio").addEventListener("click", () => {
+    desktopWindow.classList.add("minimized");
+    taskbarStudio.classList.remove("active");
+  });
+  document.querySelector("#close-studio").addEventListener("click", () => {
+    desktopWindow.classList.add("minimized");
+    taskbarStudio.classList.remove("active");
+  });
+  document.querySelector("#maximize-studio").addEventListener("click", event => {
+    const maximized = desktopWindow.classList.toggle("maximized");
+    event.currentTarget.setAttribute("aria-pressed", String(maximized));
+  });
+  document.querySelector("#desktop-my-computer").addEventListener("click", openStudioExplorer);
+  document.querySelector("#start-open-files").addEventListener("click", openStudioExplorer);
+  document.querySelector("#desktop-freedos").addEventListener("click", () => {
+    closeStartMenu();
+    restoreStudio();
+    runInFreeDos();
+  });
+  document.querySelector("#start-open-freedos").addEventListener("click", () => {
+    closeStartMenu();
+    restoreStudio();
+    runInFreeDos();
+  });
+  document.querySelector("#desktop-emulators").addEventListener("click", () => {
+    restoreStudio();
+    openEmulatorSection();
+  });
+  document.querySelector("#start-open-settings").addEventListener("click", () => {
+    closeStartMenu();
+    restoreStudio();
+    openEmulatorSection();
+  });
+  enableWindowDragging();
+  updateDesktopClock();
+  window.setInterval(updateDesktopClock, 15_000);
+  dosMouseInput.addEventListener("change", () => {
+    dosMouseEnabled = dosMouseInput.checked;
+    try { localStorage.setItem(MOUSE_SETTING_KEY, String(dosMouseEnabled)); } catch {}
+    window.FreeDosRunner.setMouseEnabled(dosMouseEnabled);
+  });
+  dosExplorerView.addEventListener("click", () => {
+    dosAppExplorer.hidden = false;
+    dosExplorerView.setAttribute("aria-pressed", "true");
+    dosTerminalView.setAttribute("aria-pressed", "false");
+  });
+  dosTerminalView.addEventListener("click", () => {
+    dosAppExplorer.hidden = true;
+    dosExplorerView.setAttribute("aria-pressed", "false");
+    dosTerminalView.setAttribute("aria-pressed", "true");
+  });
+  emulatorOsInput.addEventListener("change", updateEmulatorImageName);
   windows95FloppyInput.addEventListener("change", () => {
     windows95FloppySummary.textContent = windows95FloppyInput.files.length
       ? `${windows95FloppyInput.files.length} setup floppy image(s) selected.`

@@ -152,6 +152,66 @@
     throw new Error(`Could not create a unique DOS filename for ${filename}.`);
   }
 
+  function formatDisk(buffer) {
+    if (!(buffer instanceof ArrayBuffer)) throw new Error("D: storage must be an ArrayBuffer.");
+
+    const bytes = new Uint8Array(buffer);
+    bytes.fill(0);
+    const view = new DataView(buffer);
+
+    const partitionStart = 63;
+    const bytesPerSector = 512;
+    const sectorsPerCluster = 8;
+    const reservedSectors = 1;
+    const fatCount = 2;
+    const rootEntries = 512;
+    const rootSectors = Math.ceil(rootEntries * 32 / bytesPerSector);
+    const totalSectors = Math.floor(bytes.length / bytesPerSector) - partitionStart;
+    const clusterCount = Math.floor((totalSectors - reservedSectors - rootSectors) / sectorsPerCluster);
+    const sectorsPerFat = Math.ceil((clusterCount + 2) * 2 / bytesPerSector);
+
+    view.setUint16(510, 0xaa55, true);
+    const partition = 446;
+    bytes[partition + 1] = 1;
+    bytes[partition + 2] = 1;
+    bytes[partition + 4] = 0x06;
+    bytes[partition + 5] = 0xfe;
+    bytes[partition + 6] = 0xff;
+    bytes[partition + 7] = 0xff;
+    view.setUint32(partition + 8, partitionStart, true);
+    view.setUint32(partition + 12, totalSectors, true);
+
+    const volumeOffset = partitionStart * bytesPerSector;
+    bytes.set([0xeb, 0x3c, 0x90], volumeOffset);
+    bytes.set(new TextEncoder().encode("MSDOS5.0"), volumeOffset + 3);
+    view.setUint16(volumeOffset + 11, bytesPerSector, true);
+    bytes[volumeOffset + 13] = sectorsPerCluster;
+    view.setUint16(volumeOffset + 14, reservedSectors, true);
+    bytes[volumeOffset + 16] = fatCount;
+    view.setUint16(volumeOffset + 17, rootEntries, true);
+    view.setUint16(volumeOffset + 19, totalSectors <= 0xffff ? totalSectors : 0, true);
+    bytes[volumeOffset + 21] = 0xf8;
+    view.setUint16(volumeOffset + 22, sectorsPerFat, true);
+    view.setUint16(volumeOffset + 24, 63, true);
+    view.setUint16(volumeOffset + 26, 16, true);
+    view.setUint32(volumeOffset + 28, partitionStart, true);
+    view.setUint32(volumeOffset + 32, totalSectors > 0xffff ? totalSectors : 0, true);
+    bytes[volumeOffset + 36] = 0x80;
+    bytes[volumeOffset + 38] = 0x29;
+    view.setUint32(volumeOffset + 39, 0x44505344, true);
+    bytes.set(new TextEncoder().encode("DOS_DATA   "), volumeOffset + 43);
+    bytes.set(new TextEncoder().encode("FAT16   "), volumeOffset + 54);
+    view.setUint16(volumeOffset + 510, 0xaa55, true);
+
+    for (let fatIndex = 0; fatIndex < fatCount; fatIndex++) {
+      const fatOffset = volumeOffset + (reservedSectors + fatIndex * sectorsPerFat) * bytesPerSector;
+      view.setUint16(fatOffset, 0xfff8, true);
+      view.setUint16(fatOffset + 2, 0xffff, true);
+    }
+
+    return buffer;
+  }
+
   function formatShortName(alias) {
     const base = alias.slice(0, 8).trimEnd();
     const extension = alias.slice(8).trimEnd();
@@ -292,5 +352,5 @@
     }
   }
 
-  window.DosFat16 = { list, readFile, importFiles };
+  window.DosFat16 = { format: formatDisk, list, readFile, importFiles };
 })();

@@ -1,7 +1,7 @@
 {
   "id": "ttg-gbc",
   "title": "To The Ground",
-  "description": "Community GBC bike, mech, and cave adventure.",
-  "system": "gbc",
+  "description": "Community Game Boy bike, mech, and cave adventure.",
+  "system": "gb",
   "rom": "TTG.GB"
 }

@@ -12,6 +12,7 @@ vm.runInNewContext(await readFile(new URL("../dos-fat16.js", import.meta.url), "
   Date,
   Math,
   String,
+  TextEncoder,
   Set,
   Map,
   Error
@@ -80,6 +81,16 @@ test("rejects unformatted disks without modifying them", () => {
 
   assert.throws(() => dosFat16.list(disk), /not formatted as FAT16/);
   assert.deepEqual(new Uint8Array(disk), before);
+});
+
+test("formats a shared 256 MiB MBR FAT16 disk", () => {
+  const buffer = new ArrayBuffer(256 * 1024 * 1024);
+  dosFat16.format(buffer);
+  assert.deepEqual(Array.from(dosFat16.list(buffer)), []);
+  const data = new Uint8Array([65, 66, 67]);
+  const result = dosFat16.importFiles(buffer, [{ name: "notes.txt", data }]);
+  assert.deepEqual(Array.from(dosFat16.list(buffer), file => file.name), ["NOTES.TXT"]);
+  assert.deepEqual(dosFat16.readFile(buffer, "NOTES.TXT"), data);
 });
 
 test("reads FAT16 volumes inside MBR partitions", () => {

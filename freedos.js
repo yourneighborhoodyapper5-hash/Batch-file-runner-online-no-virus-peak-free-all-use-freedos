@@ -143,6 +143,7 @@
 
     const buffer = new ArrayBuffer(WIN95_DISK_SIZE);
     if (!metadata) {
+      if (window.DosFat16?.format) window.DosFat16.format(buffer);
       await new Promise((resolve, reject) => {
         const writeTransaction = database.transaction(SHARED_DISK_STORE, "readwrite");
         writeTransaction.objectStore(SHARED_DISK_STORE).put({
@@ -182,6 +183,25 @@
       readTransaction.onerror = () => reject(new Error(`Could not load shared DOS storage: ${readTransaction.error?.message || "unknown error"}`));
       readTransaction.onabort = () => reject(new Error("Loading shared DOS storage was aborted."));
     });
+
+    if (window.DosFat16?.list) {
+      try {
+        window.DosFat16.list(buffer);
+      } catch {
+        window.DosFat16.format?.(buffer);
+        await new Promise((resolve, reject) => {
+          const writeTransaction = database.transaction(SHARED_DISK_STORE, "readwrite");
+          const store = writeTransaction.objectStore(SHARED_DISK_STORE);
+          for (let chunkIndex = 0; chunkIndex < WIN95_DISK_SIZE / WIN95_DISK_CHUNK_SIZE; chunkIndex++) {
+            const chunk = buffer.slice(chunkIndex * WIN95_DISK_CHUNK_SIZE, (chunkIndex + 1) * WIN95_DISK_CHUNK_SIZE);
+            if (new Uint8Array(chunk).some(byte => byte !== 0)) store.put(chunk, chunkIndex);
+          }
+          writeTransaction.oncomplete = resolve;
+          writeTransaction.onerror = () => reject(new Error("Could not save the formatted DOS data disk."));
+          writeTransaction.onabort = () => reject(new Error("Formatting the DOS data disk was aborted."));
+        });
+      }
+    }
     return buffer;
   }
 
@@ -701,7 +721,7 @@
     });
   }
 
-  async function startMachine({ disks, appFiles, memorySize, osName, screen, onStatus, batch = false, startupCommand, persistentWindows95Disk = false, persistentSharedDisk = true }) {
+  async function startMachine({ disks, appFiles, memorySize, osName, screen, onStatus, batch = false, startupCommand, persistentWindows95Disk = false, persistentSharedDisk = true, mouseEnabled = true }) {
     if (!window.WebAssembly) throw new Error("This browser does not support WebAssembly.");
     if (!window.V86) throw new Error("The bundled emulator library could not be loaded. Reload the page and try again.");
     if (sharedDiskManagerWriteInProgress) throw new Error("Wait for the D: file import to finish before starting the emulator.");
@@ -737,6 +757,7 @@
       fastboot: true,
       disable_speaker: true
     });
+    emulator.mouse_set_status?.(mouseEnabled);
 
     const runningEmulator = emulator;
     await waitForEvent(runningEmulator, "emulator-loaded", 60_000, osName);
@@ -765,8 +786,11 @@
     }
   }
 
-  async function run(source, appFiles, screen, onStatus) {
-    const floppy = createBatchFloppy(source);
+  async function run(source, appFiles, screen, onStatus, mouseEnabled = true) {
+    const startupSource = mouseEnabled
+      ? `@ECHO OFF\r\nC:\\APPS\\CTMOUSE.EXE\r\n${source}`
+      : source;
+    const floppy = createBatchFloppy(startupSource);
     await startMachine({
       disks: {
         fda: { url: FREEDOS_IMAGE, size: 737280 },
@@ -777,15 +801,19 @@
       osName: "FreeDOS",
       screen,
       onStatus,
-      batch: true
+      batch: true,
+      mouseEnabled
     });
   }
 
-  async function runMsDos(source, bootImage, appFiles, screen, onStatus) {
+  async function runMsDos(source, bootImage, appFiles, screen, onStatus, mouseEnabled = true) {
     if (!(bootImage instanceof ArrayBuffer) || !bootImage.byteLength) {
       throw new Error("Choose a non-empty MS-DOS floppy image.");
     }
-    const floppy = createBatchFloppy(source);
+    const startupSource = mouseEnabled
+      ? `@ECHO OFF\r\nC:\\APPS\\CTMOUSE.EXE\r\n${source}`
+      : source;
+    const floppy = createBatchFloppy(startupSource);
     await startMachine({
       disks: {
         fda: { buffer: bootImage },
@@ -796,11 +824,12 @@
       osName: "MS-DOS",
       screen,
       onStatus,
-      batch: true
+      batch: true,
+      mouseEnabled
     });
   }
 
-  async function runImage(image, drive, appFiles, screen, onStatus, osName, memorySize) {
+  async function runImage(image, drive, appFiles, screen, onStatus, osName, memorySize, persistentSharedDisk = true, mouseEnabled = true) {
     if (!(image instanceof ArrayBuffer) || !image.byteLength) {
       throw new Error("Choose a non-empty bootable disk image.");
     }
@@ -808,7 +837,21 @@
       throw new Error("Choose a supported disk image type.");
     }
     const disks = { [drive]: { buffer: image } };
-    await startMachine({ disks, appFiles, memorySize, osName, screen, onStatus });
+    await startMachine({ disks, appFiles, memorySize, osName, screen, onStatus, persistentSharedDisk, mouseEnabled });
+  }
+
+  function setMouseEnabled(enabled) {
+    emulator?.mouse_set_status?.(Boolean(enabled));
+  }
+
+  function runDosApp(relativePath) {
+    if (!emulator) throw new Error("Start FreeDOS before launching an app.");
+    if (typeof relativePath !== "string" ||
+        !relativePath.split("/").every(part => /^[A-Za-z0-9_-]{1,8}(?:\.[A-Za-z0-9]{1,3})?$/.test(part)) ||
+        !/\.(?:BAT|CMD|COM|EXE)$/i.test(relativePath)) {
+      throw new Error("That file cannot be launched from the DOS apps disk.");
+    }
+    emulator.keyboard_send_text(`C:\\APPS\\${relativePath.replaceAll("/", "\\")}\r`);
   }
 
   async function runWindows95(floppies, appFiles, screen, onStatus) {
@@ -936,6 +979,8 @@
     runWindows95,
     insertWindows95Floppy,
     runDosGame,
+    runDosApp,
+    setMouseEnabled,
     listSharedDiskFiles,
     readSharedDiskFile,
     importSharedDiskFiles,

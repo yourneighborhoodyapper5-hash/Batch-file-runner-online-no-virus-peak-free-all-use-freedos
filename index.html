@@ -13,6 +13,21 @@
     <script src="./app.js" defer></script>
   </head>
   <body>
+    <aside class="desktop-icons" aria-label="Desktop shortcuts">
+      <button class="desktop-shortcut" id="desktop-my-computer" type="button">
+        <span class="desktop-icon computer-icon" aria-hidden="true">▣</span><span>My Computer</span>
+      </button>
+      <button class="desktop-shortcut" id="desktop-freedos" type="button">
+        <span class="desktop-icon dos-icon" aria-hidden="true">C:\\</span><span>FreeDOS</span>
+      </button>
+      <a class="desktop-shortcut" href="./game-emulator/index.html">
+        <span class="desktop-icon game-icon" aria-hidden="true">♟</span><span>Games</span>
+      </a>
+      <button class="desktop-shortcut" id="desktop-emulators" type="button">
+        <span class="desktop-icon settings-icon" aria-hidden="true">⚙</span><span>Settings</span>
+      </button>
+    </aside>
+    <section class="desktop-window" id="studio-window" aria-label="FreeDOS Studio window">
     <header class="topbar">
       <div class="brand">
         <span class="brand-mark" aria-hidden="true">F<span>D</span></span>
@@ -22,6 +37,11 @@
       <div class="topbar-right">
         <button class="github-link emulator-section-button" id="open-emulators" type="button">Emulator section</button>
         <a class="github-link" href="https://github.com/yourneighborhoodyapper5-hash/Batch-file-runner-online-no-virus-peak-free-all-use-freedos" target="_blank" rel="noreferrer">Repository <span aria-hidden="true">↗</span></a>
+        <div class="window-controls" aria-label="Window controls">
+          <button id="minimize-studio" type="button" aria-label="Minimize window" title="Minimize">_</button>
+          <button id="maximize-studio" type="button" aria-label="Maximize window" title="Maximize">□</button>
+          <button id="close-studio" type="button" aria-label="Minimize to desktop" title="Minimize to desktop">×</button>
+        </div>
       </div>
     </header>
 
@@ -95,6 +115,24 @@
       </section>
 
     </main>
+    </section>
+    <footer class="taskbar">
+      <button id="start-button" class="start-button" type="button" aria-expanded="false"><span class="start-mark" aria-hidden="true">▣</span>Start</button>
+      <span class="taskbar-divider" aria-hidden="true"></span>
+      <button id="taskbar-studio" class="taskbar-app active" type="button">▤ FreeDOS Studio</button>
+      <span class="taskbar-spacer"></span>
+      <div class="system-tray"><span aria-hidden="true">◖◗</span><time id="desktop-clock"></time></div>
+    </footer>
+    <nav id="start-menu" class="start-menu" aria-label="Start menu" hidden>
+      <div class="start-menu-brand"><span>FreeDOS</span><b>Studio</b></div>
+      <div class="start-menu-items">
+        <button id="start-open-studio" type="button"><span>▤</span>Batch Studio</button>
+        <button id="start-open-freedos" type="button"><span>›_</span>Run FreeDOS</button>
+        <button id="start-open-files" type="button"><span>▰</span>My Computer</button>
+        <a href="./game-emulator/index.html"><span>♟</span>Games</a>
+        <button id="start-open-settings" type="button"><span>⚙</span>Settings</button>
+      </div>
+    </nav>
     <dialog id="dos-dialog" class="dos-dialog" aria-labelledby="dos-dialog-title">
       <div class="dos-dialog-content">
         <div class="dos-dialog-heading">
@@ -110,13 +148,17 @@
             <select id="emulator-os">
               <option value="msdos">MS-DOS</option>
               <option value="kolibri">KolibriOS</option>
-              <option value="tinycore">Tiny Core Linux</option>
+              <option value="tinycore">Linux Terminal (Tiny Core)</option>
               <option value="windows95">Windows 95</option>
             </select>
+            <details class="dos-settings">
+              <summary>Settings</summary>
+              <label class="dos-setting-row"><input id="dos-mouse-enabled" type="checkbox" checked> Mouse input</label>
+              <p>Pass pointer movement, clicks, and touch to DOS. FreeDOS sessions load the bundled CuteMouse driver.</p>
+            </details>
             <div id="tinycore-media-options" class="tinycore-media-options" hidden>
-              <label for="tinycore-image">Tiny Core Linux ISO image</label>
-              <input id="tinycore-image" type="file" accept=".iso,application/octet-stream">
-              <output id="tinycore-image-summary">No ISO selected.</output>
+              <label>Bundled Linux system</label>
+              <output>Tiny Core Linux 16.2 Core ISO</output>
             </div>
             <div id="windows95-media-options" class="windows95-media-options" hidden>
               <label for="windows95-floppies">Windows 95 setup floppy images</label>
@@ -139,7 +181,7 @@
             <p id="dos-file-status" class="dos-file-status" role="status" aria-live="polite">Format D: in FreeDOS, close the emulator, then refresh.</p>
             <ul id="dos-file-list" class="dos-file-list" aria-label="Files on D:"></ul>
           </section>
-          <p class="emulator-image-note">Tiny Core boots from a user-selected ISO. DOS systems also receive a shared 256 MiB data disk (D: in DOS, the second hard disk in other systems); format it as FAT16 in FreeDOS to use the file manager below. Close the emulator before importing or exporting files. Windows 95 keeps its own persistent C: disk. Clearing this site's browser data erases saved disks.</p>
+          <p class="emulator-image-note">Linux Terminal boots Tiny Core's text-only Core 16.2 image in a compact panel, without fullscreen, DOS app downloads, or the shared data disk. DOS systems receive a shared 256 MiB data disk. Close the emulator before importing or exporting files. Windows 95 keeps its own persistent C: disk. Clearing this site's browser data erases saved disks.</p>
           <p class="emulator-image-note">Extract any archive first, then select raw .img files from your licensed Windows 95 setup media (Boot.img first). Use only operating-system images you are licensed to use and distribute.</p>
         </section>
         <div id="dos-screen" class="dos-screen" aria-label="Emulator screen" hidden>
@@ -151,6 +193,18 @@
             <button id="insert-windows95-floppy" type="button">Insert</button>
           </div>
         </div>
+        <section id="dos-desktop-tools" class="dos-desktop-tools" hidden aria-label="DOS desktop tools">
+          <div class="dos-desktop-toolbar">
+            <span class="dos-desktop-brand">DOS DESKTOP</span>
+            <button id="dos-terminal-view" type="button" aria-pressed="true">Terminal</button>
+            <button id="dos-explorer-view" type="button" aria-pressed="false">Files</button>
+            <span class="dos-desktop-path">C:\APPS</span>
+          </div>
+          <section id="dos-app-explorer" class="dos-app-explorer" hidden aria-label="Files on C colon backslash APPS">
+            <div class="dos-app-explorer-heading"><strong>File Explorer</strong><span>Mounted on C:\APPS</span></div>
+            <ul id="dos-app-file-list" class="dos-app-file-list"></ul>
+          </section>
+        </section>
         <p id="dos-status" class="dos-status" role="status" aria-live="polite">Ready.</p>
         <p class="dos-note">Only the selected setup media and virtual disks are mounted; the emulator cannot access your other local files.</p>
       </div>
