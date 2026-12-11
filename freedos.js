@@ -298,8 +298,129 @@
     return offlineSharedDiskPromise;
   }
 
+  function toDosShortName(name) {
+    if (typeof name !== "string" || /[\\/]/.test(name)) {
+      throw new Error("Only files in the root of D: can be deleted here.");
+    }
+    const parts = name.toUpperCase().split(".");
+    if (parts.length > 2 || !/^[A-Z0-9_$%'-@~`!(){}^#&]{1,8}$/.test(parts[0]) ||
+        (parts.length === 2 && !/^[A-Z0-9_$%'-@~`!(){}^#&]{1,3}$/.test(parts[1]))) {
+      throw new Error("That file does not have a valid DOS 8.3 filename.");
+    }
+    return `${parts[0].padEnd(8, " ")}${(parts[1] || "").padEnd(3, " ")}`;
+  }
+
+  function findFat16Volume(disk) {
+    const view = new DataView(disk);
+    const candidates = [0];
+    for (let offset = 446; offset < 510; offset += 16) {
+      const type = view.getUint8(offset + 4);
+      const start = view.getUint32(offset + 8, true);
+      if (start && [0x04, 0x06, 0x0e].includes(type)) candidates.push(start * SECTOR_SIZE);
+    }
+    for (const volumeOffset of candidates) {
+      if (volumeOffset + 512 > disk.byteLength) continue;
+      const bytesPerSector = view.getUint16(volumeOffset + 11, true);
+      const sectorsPerCluster = view.getUint8(volumeOffset + 13);
+      const reservedSectors = view.getUint16(volumeOffset + 14, true);
+      const fatCount = view.getUint8(volumeOffset + 16);
+      const rootEntries = view.getUint16(volumeOffset + 17, true);
+      const totalSectors = view.getUint16(volumeOffset + 19, true) || view.getUint32(volumeOffset + 32, true);
+      const fatSectors = view.getUint16(volumeOffset + 22, true);
+      const rootSectors = Math.ceil(rootEntries * 32 / bytesPerSector);
+      const firstDataSector = reservedSectors + fatCount * fatSectors + rootSectors;
+      const clusterCount = Math.floor((totalSectors - firstDataSector) / sectorsPerCluster);
+      if (bytesPerSector !== SECTOR_SIZE || !sectorsPerCluster ||
+          (sectorsPerCluster & (sectorsPerCluster - 1)) !== 0 || !reservedSectors ||
+          !fatCount || !rootEntries || !fatSectors || clusterCount < 4085 || clusterCount >= 65525 ||
+          volumeOffset + totalSectors * bytesPerSector > disk.byteLength ||
+          fatSectors * bytesPerSector < (clusterCount + 2) * 2) continue;
+      return { volumeOffset, bytesPerSector, sectorsPerCluster, reservedSectors,
+        fatCount, rootEntries, fatSectors, rootSectors, firstDataSector, clusterCount };
+    }
+    throw new Error("The D: disk is not a supported FAT16 volume; no files were changed.");
+  }
+
+  async function deleteSharedDiskFile(name, onStatus) {
+    if (sharedDiskManagerWriteInProgress) throw new Error("A D: file operation is already in progress.");
+    sharedDiskManagerWriteInProgress = true;
+    try {
+      const disk = await getOfflineSharedDisk(onStatus);
+      const shortName = toDosShortName(name);
+      const volume = findFat16Volume(disk);
+      const view = new DataView(disk);
+      const rootOffset = volume.volumeOffset +
+        (volume.reservedSectors + volume.fatCount * volume.fatSectors) * volume.bytesPerSector;
+      let entryOffset = -1;
+      for (let index = 0; index < volume.rootEntries; index++) {
+        const offset = rootOffset + index * 32;
+        const firstByte = view.getUint8(offset);
+        if (firstByte === 0) break;
+        if (firstByte === 0xe5 || view.getUint8(offset + 11) === 0x0f) continue;
+        let matches = true;
+        for (let char = 0; char < 11; char++) {
+          if (view.getUint8(offset + char) !== shortName.charCodeAt(char)) { matches = false; break; }
+        }
+        if (matches) { entryOffset = offset; break; }
+      }
+      if (entryOffset < 0) throw new Error(`File not found on D: ${name}.`);
+      if (view.getUint8(entryOffset + 11) & 0x10) throw new Error("Folders cannot be deleted from this file list.");
+
+      const modifiedChunks = new Set();
+      const markModified = offset => modifiedChunks.add(Math.floor(offset / WIN95_DISK_CHUNK_SIZE));
+      const firstCluster = view.getUint16(entryOffset + 26, true);
+      const fatOffsets = Array.from({ length: volume.fatCount }, (_, index) =>
+        volume.volumeOffset + (volume.reservedSectors + index * volume.fatSectors) * volume.bytesPerSector);
+      let cluster = firstCluster;
+      let visited = 0;
+      while (cluster >= 2 && cluster < 0xfff8) {
+        if (cluster >= volume.clusterCount + 2 || visited++ >= volume.clusterCount) {
+          throw new Error("The file has an invalid FAT16 cluster chain; no files were changed.");
+        }
+        const entryOffsets = fatOffsets.map(offset => offset + cluster * 2);
+        const nextCluster = view.getUint16(entryOffsets[0], true);
+        for (const offset of entryOffsets) {
+          view.setUint16(offset, 0, true);
+          markModified(offset);
+        }
+        cluster = nextCluster;
+      }
+      if (cluster === 1 || cluster === 0xfff7) {
+        throw new Error("The file has an invalid FAT16 cluster chain; no files were changed.");
+      }
+      view.setUint8(entryOffset, 0xe5);
+      markModified(entryOffset);
+      onStatus(`Saving deleted file ${name} on D:...`);
+      await writeSharedDiskChunks([...modifiedChunks], disk);
+      return window.DosFat16.list(disk);
+    } catch (error) {
+      offlineSharedDiskVersion++;
+      offlineSharedDisk = null;
+      offlineSharedDiskPromise = null;
+      throw error;
+    } finally {
+      sharedDiskManagerWriteInProgress = false;
+    }
+  }
+
   async function listSharedDiskFiles(onStatus) {
     return window.DosFat16.list(await getOfflineSharedDisk(onStatus));
+  }
+
+  async function getSharedDiskInfo(onStatus) {
+    const disk = await getOfflineSharedDisk(onStatus);
+    const volume = findFat16Volume(disk);
+    const fatOffset = volume.volumeOffset + volume.reservedSectors * volume.bytesPerSector;
+    const fat = new DataView(disk);
+    let freeClusters = 0;
+    for (let cluster = 2; cluster < volume.clusterCount + 2; cluster++) {
+      if (fat.getUint16(fatOffset + cluster * 2, true) === 0) freeClusters++;
+    }
+    const clusterBytes = volume.sectorsPerCluster * volume.bytesPerSector;
+    return {
+      totalBytes: volume.clusterCount * clusterBytes,
+      freeBytes: freeClusters * clusterBytes
+    };
   }
 
   async function readSharedDiskFile(name, onStatus) {
@@ -982,7 +1103,9 @@
     runDosApp,
     setMouseEnabled,
     listSharedDiskFiles,
+    getSharedDiskInfo,
     readSharedDiskFile,
+    deleteSharedDiskFile,
     importSharedDiskFiles,
     stop
   };

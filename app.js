@@ -3,6 +3,7 @@
 
   const STORAGE_KEY = "freedos-studio-files-v1";
   const COMMAND_HISTORY_KEY = "freedos-studio-command-history-v1";
+  const RECENT_DOS_APPS_KEY = "freedos-studio-recent-dos-apps-v1";
   const MOUSE_SETTING_KEY = "freedos-studio-mouse-enabled-v1";
   const AUTO_SAVE_DELAY_MS = 300;
   const DEFAULT_FILES = {
@@ -33,10 +34,40 @@
   const saveStateDot = document.querySelector(".editor-status i");
   const fileCount = document.querySelector("#file-count");
   const fileInput = document.querySelector("#import-file-input");
+  const batchFolderInput = document.createElement("input");
+  batchFolderInput.type = "file";
+  batchFolderInput.multiple = true;
+  batchFolderInput.webkitdirectory = true;
+  batchFolderInput.setAttribute("webkitdirectory", "");
+  batchFolderInput.setAttribute("directory", "");
+  batchFolderInput.hidden = true;
+  const batchFolderImportButton = document.createElement("button");
+  batchFolderImportButton.type = "button";
+  batchFolderImportButton.className = document.querySelector("#import-file").className;
+  batchFolderImportButton.textContent = "Import folder";
   const dosFileInput = document.querySelector("#dos-file-import");
   const dosFileList = document.querySelector("#dos-file-list");
   const dosFileStatus = document.querySelector("#dos-file-status");
   const dosFileImportButton = document.querySelector("#import-dos-files");
+  const dosFolderInput = document.createElement("input");
+  dosFolderInput.type = "file";
+  dosFolderInput.multiple = true;
+  dosFolderInput.webkitdirectory = true;
+  dosFolderInput.setAttribute("webkitdirectory", "");
+  dosFolderInput.setAttribute("directory", "");
+  dosFolderInput.hidden = true;
+  const dosFolderImportButton = document.createElement("button");
+  dosFolderImportButton.type = "button";
+  dosFolderImportButton.className = dosFileImportButton.className;
+  dosFolderImportButton.textContent = "Import folder";
+  const dosZipImportInput = document.createElement("input");
+  dosZipImportInput.type = "file";
+  dosZipImportInput.accept = ".zip,application/zip,application/x-zip-compressed";
+  dosZipImportInput.hidden = true;
+  const dosZipImportButton = document.createElement("button");
+  dosZipImportButton.type = "button";
+  dosZipImportButton.className = dosFileImportButton.className;
+  dosZipImportButton.textContent = "Extract ZIP to D:";
   const dosFileRefreshButton = document.querySelector("#refresh-dos-files");
   const startEmulatorButton = document.querySelector("#start-emulator");
   const dosDialog = document.querySelector("#dos-dialog");
@@ -63,6 +94,13 @@
   const dosTerminalView = document.querySelector("#dos-terminal-view");
   const dosAppExplorer = document.querySelector("#dos-app-explorer");
   const dosAppFileList = document.querySelector("#dos-app-file-list");
+  const dosRecentAppsSection = document.createElement("section");
+  dosRecentAppsSection.className = "dos-recent-apps";
+  dosRecentAppsSection.setAttribute("aria-label", "Recently launched DOS apps");
+  dosRecentAppsSection.innerHTML = '<h3>Recent apps</h3><ul></ul>';
+  dosAppFileList.insertAdjacentElement("afterend", dosRecentAppsSection);
+  const dosRecentAppsList = dosRecentAppsSection.querySelector("ul");
+  let recentDosApps = loadRecentDosApps();
   let dosMouseEnabled = true;
   try {
     const savedMouseSetting = localStorage.getItem(MOUSE_SETTING_KEY);
@@ -106,6 +144,27 @@
     return [];
   }
 
+  function loadRecentDosApps() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(RECENT_DOS_APPS_KEY));
+      if (Array.isArray(saved)) {
+        return [...new Set(saved.filter(path => typeof path === "string" &&
+          /^(?:[A-Za-z0-9_-]{1,8}\\/)*[A-Za-z0-9_-]{1,8}\\.(?:BAT|CMD|COM|EXE)$/i.test(path)))].slice(0, 8);
+      }
+    } catch (error) {
+      console.warn("Could not load recent DOS apps:", error);
+    }
+    return [];
+  }
+
+  function persistRecentDosApps() {
+    try {
+      localStorage.setItem(RECENT_DOS_APPS_KEY, JSON.stringify(recentDosApps));
+    } catch (error) {
+      console.warn("Could not save recent DOS apps:", error);
+    }
+  }
+
   function persistCommandHistory() {
     try {
       localStorage.setItem(COMMAND_HISTORY_KEY, JSON.stringify(commandHistory.slice(-100)));
@@ -133,10 +192,21 @@
 
   function setSaveState(state, detail = "") {
     const labels = { saving: "Saving...", saved: "Saved", error: "Save failed" };
+    const icons = { saving: "⟳", saved: "✓", error: "!" };
     saveState.textContent = labels[state];
     saveState.dataset.state = state;
+    saveState.setAttribute("role", "status");
+    saveState.setAttribute("aria-live", "polite");
     saveState.title = detail;
+    saveStateDot.textContent = icons[state];
     saveStateDot.dataset.state = state;
+    saveStateDot.setAttribute("aria-hidden", "true");
+  }
+
+  function setEmulatorStatus(message) {
+    const isSaving = /saving|saved/i.test(message);
+    dosStatus.textContent = isSaving ? `${/saved/i.test(message) ? "✓" : "⟳"} ${message}` : message;
+    dosStatus.setAttribute("aria-live", "polite");
   }
 
   function appendOutput(text, kind = "") {
@@ -476,7 +546,10 @@
   }
 
   function setDosFileStatus(message, failed = false) {
-    dosFileStatus.textContent = message;
+    const isSaving = /saving|saved|delet(ed|ing)|loaded/i.test(message);
+    const icon = isSaving ? (/saving|deleting/i.test(message) ? "⟳ " : "✓ ") : "";
+    dosFileStatus.textContent = `${icon}${message}`;
+    dosFileStatus.setAttribute("aria-live", "polite");
     dosFileStatus.classList.toggle("error", failed);
   }
 
@@ -498,7 +571,12 @@
       exportButton.textContent = "Export";
       exportButton.setAttribute("aria-label", `Export ${file.name} from D:`);
       exportButton.addEventListener("click", () => exportDosFile(file.name));
-      row.append(name, exportButton);
+      const deleteButton = document.createElement("button");
+      deleteButton.type = "button";
+      deleteButton.textContent = "Delete";
+      deleteButton.setAttribute("aria-label", `Delete ${file.name} from D:`);
+      deleteButton.addEventListener("click", () => deleteDosFile(file.name));
+      row.append(name, exportButton, deleteButton);
       dosFileList.append(row);
     }
   }
@@ -515,7 +593,8 @@
     try {
       const filesOnDisk = await window.FreeDosRunner.listSharedDiskFiles(setDosFileStatus);
       renderDosFiles(filesOnDisk);
-      setDosFileStatus(`Loaded ${filesOnDisk.length} file(s) from D:.`);
+      const diskInfo = await window.FreeDosRunner.getSharedDiskInfo(setDosFileStatus);
+      setDosFileStatus(`Loaded ${filesOnDisk.length} file(s) from D:. ${formatBytes(diskInfo.freeBytes)} free of ${formatBytes(diskInfo.totalBytes)}.`);
     } catch (error) {
       dosFileList.replaceChildren();
       setDosFileStatus(error.message, true);
@@ -541,27 +620,37 @@
     }
   }
 
-  async function importDosFiles() {
-    const selectedFiles = [...dosFileInput.files];
-    if (!selectedFiles.length) {
-      setDosFileStatus("Choose one or more files to import.", true);
+  async function deleteDosFile(name) {
+    if (!window.confirm(`Permanently delete ${name} from D:?`)) return;
+    setDosFileStatus(`Deleting ${name} from D:...`);
+    try {
+      const filesOnDisk = await window.FreeDosRunner.deleteSharedDiskFile(name, setDosFileStatus);
+      renderDosFiles(filesOnDisk);
+      setDosFileStatus(`Deleted ${name} from D:.`);
+    } catch (error) {
+      setDosFileStatus(error.message, true);
+    }
+  }
+
+  async function saveFilesToDos(filesToImport) {
+    const totalBytes = filesToImport.reduce((total, file) => total + file.data.byteLength, 0);
+    if (!filesToImport.length) {
+      setDosFileStatus("The ZIP archive does not contain any files.", true);
       return;
     }
-    const totalBytes = selectedFiles.reduce((total, file) => total + file.size, 0);
     if (totalBytes > 64 * 1024 * 1024) {
       setDosFileStatus("Choose files totaling 64 MB or less per import.", true);
       return;
     }
 
     dosFileImportButton.disabled = true;
+    dosFolderImportButton.disabled = true;
+    dosZipImportButton.disabled = true;
     dosFileInput.disabled = true;
+    dosFolderInput.disabled = true;
+    dosZipImportInput.disabled = true;
     startEmulatorButton.disabled = true;
-    setDosFileStatus("Reading selected files...");
     try {
-      const filesToImport = await Promise.all(selectedFiles.map(async file => ({
-        name: file.name,
-        data: await file.arrayBuffer()
-      })));
       let result = await window.FreeDosRunner.importSharedDiskFiles(
         filesToImport, false, setDosFileStatus
       );
@@ -581,14 +670,156 @@
       const renameNote = renamed.length
         ? ` DOS names: ${renamed.map(file => `${file.sourceName} -> ${file.name}`).join(", ")}.`
         : "";
-      setDosFileStatus(`Saved ${result.imported.length} file(s) to D:.${renameNote}`);
+      const diskInfo = await window.FreeDosRunner.getSharedDiskInfo(setDosFileStatus);
+      setDosFileStatus(`Saved ${result.imported.length} file(s) to D:. ${formatBytes(diskInfo.freeBytes)} free.${renameNote}`);
     } catch (error) {
       setDosFileStatus(error.message, true);
     } finally {
       dosFileImportButton.disabled = false;
+      dosFolderImportButton.disabled = false;
+      dosZipImportButton.disabled = false;
       dosFileInput.disabled = false;
+      dosFolderInput.disabled = false;
+      dosZipImportInput.disabled = false;
       startEmulatorButton.disabled = false;
-      dosFileInput.value = "";
+    }
+  }
+
+  async function importDosFiles(input = dosFileInput) {
+    const selectedFiles = [...input.files];
+    if (!selectedFiles.length) {
+      setDosFileStatus("Choose one or more files to import.", true);
+      return;
+    }
+    try {
+      setDosFileStatus("Reading selected files...");
+      const filesToImport = await Promise.all(selectedFiles.map(async file => ({
+        name: file.name,
+        data: await file.arrayBuffer()
+      })));
+      await saveFilesToDos(filesToImport);
+    } catch (error) {
+      setDosFileStatus(error.message, true);
+    } finally {
+      input.value = "";
+    }
+  }
+
+  function crc32(bytes) {
+    let crc = 0xffffffff;
+    for (const byte of bytes) {
+      crc ^= byte;
+      for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+    }
+    return (crc ^ 0xffffffff) >>> 0;
+  }
+
+  async function extractZipFiles(file) {
+    if (file.size > 64 * 1024 * 1024) throw new Error("Choose a ZIP file no larger than 64 MB.");
+    const buffer = await file.arrayBuffer();
+    const view = new DataView(buffer);
+    const bytes = new Uint8Array(buffer);
+    const decoder = new TextDecoder("utf-8", { fatal: true });
+    const minimumEocd = Math.max(0, buffer.byteLength - 65_557);
+    let eocd = -1;
+    for (let offset = buffer.byteLength - 22; offset >= minimumEocd; offset--) {
+      if (view.getUint32(offset, true) === 0x06054b50) { eocd = offset; break; }
+    }
+    if (eocd < 0) throw new Error("This is not a valid ZIP archive.");
+    if (view.getUint16(eocd + 4, true) !== 0 || view.getUint16(eocd + 6, true) !== 0) {
+      throw new Error("Multi-disk ZIP archives are not supported.");
+    }
+    const entryCount = view.getUint16(eocd + 10, true);
+    const centralSize = view.getUint32(eocd + 12, true);
+    const centralOffset = view.getUint32(eocd + 16, true);
+    if (entryCount === 0xffff || centralSize === 0xffffffff || centralOffset === 0xffffffff) {
+      throw new Error("ZIP64 archives are not supported yet.");
+    }
+    if (entryCount > 2048 || centralOffset + centralSize > eocd) {
+      throw new Error("The ZIP archive has an invalid or unsupported directory.");
+    }
+
+    const filesToImport = [];
+    const namesSeen = new Set();
+    let totalUncompressed = 0;
+    let offset = centralOffset;
+    for (let index = 0; index < entryCount; index++) {
+      if (offset + 46 > buffer.byteLength || view.getUint32(offset, true) !== 0x02014b50) {
+        throw new Error("The ZIP archive contains an invalid directory entry.");
+      }
+      const flags = view.getUint16(offset + 8, true);
+      const method = view.getUint16(offset + 10, true);
+      const expectedCrc = view.getUint32(offset + 16, true);
+      const compressedSize = view.getUint32(offset + 20, true);
+      const uncompressedSize = view.getUint32(offset + 24, true);
+      const nameLength = view.getUint16(offset + 28, true);
+      const extraLength = view.getUint16(offset + 30, true);
+      const commentLength = view.getUint16(offset + 32, true);
+      const localOffset = view.getUint32(offset + 42, true);
+      const entryEnd = offset + 46 + nameLength + extraLength + commentLength;
+      if (entryEnd > buffer.byteLength || compressedSize === 0xffffffff ||
+          uncompressedSize === 0xffffffff || localOffset === 0xffffffff) {
+        throw new Error("The ZIP archive contains an unsupported ZIP64 or truncated entry.");
+      }
+      let entryName;
+      try {
+        const nameBytes = bytes.subarray(offset + 46, offset + 46 + nameLength);
+        entryName = flags & 0x0800 ? decoder.decode(nameBytes) : new TextDecoder("windows-1252").decode(nameBytes);
+      } catch {
+        throw new Error("A ZIP entry has an invalid filename.");
+      }
+      offset = entryEnd;
+      const normalizedName = entryName.replaceAll("\\", "/");
+      if (normalizedName.endsWith("/") || !normalizedName) continue;
+      if (flags & 0x0041) throw new Error(`Encrypted ZIP entries are not supported: ${entryName}`);
+      if (uncompressedSize > 64 * 1024 * 1024 || totalUncompressed + uncompressedSize > 64 * 1024 * 1024) {
+        throw new Error("ZIP contents must total 64 MB or less.");
+      }
+      if (localOffset + 30 > buffer.byteLength || view.getUint32(localOffset, true) !== 0x04034b50) {
+        throw new Error(`Invalid ZIP data for ${entryName}.`);
+      }
+      const dataOffset = localOffset + 30 + view.getUint16(localOffset + 26, true) +
+        view.getUint16(localOffset + 28, true);
+      if (dataOffset + compressedSize > buffer.byteLength) throw new Error(`Truncated ZIP data for ${entryName}.`);
+      const compressed = bytes.slice(dataOffset, dataOffset + compressedSize);
+      let extracted;
+      if (method === 0) extracted = compressed;
+      else if (method === 8) {
+        if (typeof DecompressionStream !== "function") {
+          throw new Error("This browser does not support ZIP deflate extraction.");
+        }
+        try {
+          const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+          extracted = new Uint8Array(await new Response(stream).arrayBuffer());
+        } catch {
+          throw new Error(`Could not decompress ${entryName}; this browser may not support this ZIP compression format.`);
+        }
+      } else throw new Error(`Unsupported ZIP compression method (${method}) in ${entryName}.`);
+      if (extracted.byteLength !== uncompressedSize || crc32(extracted) !== expectedCrc) {
+        throw new Error(`The ZIP entry failed its integrity check: ${entryName}`);
+      }
+      const name = normalizedName.split("/").pop();
+      const key = name.toUpperCase();
+      if (namesSeen.has(key)) throw new Error(`Multiple ZIP entries have the same filename: ${name}`);
+      namesSeen.add(key);
+      totalUncompressed += extracted.byteLength;
+      filesToImport.push({ name, data: extracted.buffer });
+    }
+    if (!filesToImport.length) throw new Error("The ZIP archive does not contain any files.");
+    return filesToImport;
+  }
+
+  async function importDosZip(file) {
+    dosZipImportButton.disabled = true;
+    try {
+      setDosFileStatus(`Extracting ${file.name}...`);
+      const filesToImport = await extractZipFiles(file);
+      await saveFilesToDos(filesToImport);
+    } catch (error) {
+      setDosFileStatus(error.message, true);
+    } finally {
+      dosZipImportInput.value = "";
+      dosZipImportButton.disabled = false;
     }
   }
 
@@ -652,9 +883,7 @@
       dosAppExplorer.hidden = true;
       dosExplorerView.setAttribute("aria-pressed", "false");
       dosTerminalView.setAttribute("aria-pressed", "true");
-      await window.FreeDosRunner.run(files[currentFile], appFiles, dosScreen, status => {
-        dosStatus.textContent = status;
-      }, dosMouseEnabled);
+      await window.FreeDosRunner.run(files[currentFile], appFiles, dosScreen, setEmulatorStatus, dosMouseEnabled);
     } catch (error) {
       console.error("Could not start FreeDOS:", error);
       dosStatus.textContent = `Unable to start FreeDOS: ${error.message}`;
@@ -676,6 +905,10 @@
 
   function renderDosAppFiles(appFiles) {
     dosAppFileList.replaceChildren();
+    const appPaths = new Set(appFiles.map(file => file.path));
+    recentDosApps = recentDosApps.filter(path => appPaths.has(path)).slice(0, 8);
+    persistRecentDosApps();
+    renderRecentDosApps();
     for (const file of appFiles) {
       const item = document.createElement("li");
       const name = document.createElement("span");
@@ -688,19 +921,40 @@
         const launch = document.createElement("button");
         launch.type = "button";
         launch.textContent = "Run";
-        launch.addEventListener("click", () => {
-          try {
-            window.FreeDosRunner.runDosApp(file.path);
-            dosAppExplorer.hidden = true;
-            dosExplorerView.setAttribute("aria-pressed", "false");
-            dosTerminalView.setAttribute("aria-pressed", "true");
-          } catch (error) {
-            dosStatus.textContent = error.message;
-          }
-        });
+        launch.addEventListener("click", () => launchDosApp(file.path));
         item.append(launch);
       }
       dosAppFileList.append(item);
+    }
+  }
+
+  function renderRecentDosApps() {
+    dosRecentAppsList.replaceChildren();
+    dosRecentAppsSection.hidden = recentDosApps.length === 0;
+    for (const path of recentDosApps) {
+      const item = document.createElement("li");
+      const label = document.createElement("span");
+      label.textContent = path;
+      const launch = document.createElement("button");
+      launch.type = "button";
+      launch.textContent = "Run";
+      launch.addEventListener("click", () => launchDosApp(path));
+      item.append(label, launch);
+      dosRecentAppsList.append(item);
+    }
+  }
+
+  function launchDosApp(path) {
+    try {
+      window.FreeDosRunner.runDosApp(path);
+      recentDosApps = [path, ...recentDosApps.filter(item => item !== path)].slice(0, 8);
+      persistRecentDosApps();
+      renderRecentDosApps();
+      dosAppExplorer.hidden = true;
+      dosExplorerView.setAttribute("aria-pressed", "false");
+      dosTerminalView.setAttribute("aria-pressed", "true");
+    } catch (error) {
+      setEmulatorStatus(error.message);
     }
   }
 
@@ -764,7 +1018,7 @@
     const stopDragging = () => { drag = null; };
     titlebar.addEventListener("pointerup", stopDragging);
     titlebar.addEventListener("pointercancel", stopDragging);
-  }
+  
 
   function updateEmulatorImageName() {
     const isWindows95 = emulatorOsInput.value === "windows95";
@@ -883,9 +1137,7 @@
         throw new Error("assets/MS-DOS.img must be a bootable floppy image between 160 KB and 2.88 MB.");
       }
       if (!dosDialog.open) return;
-      await window.FreeDosRunner.runMsDos(files[currentFile], image, appFiles, dosScreen, status => {
-        dosStatus.textContent = status;
-      }, dosMouseEnabled);
+      await window.FreeDosRunner.runMsDos(files[currentFile], image, appFiles, dosScreen, setEmulatorStatus, dosMouseEnabled);
     } catch (error) {
       console.error("Could not start MS-DOS:", error);
       dosStatus.textContent = `Unable to start MS-DOS: ${error.message}`;
@@ -931,15 +1183,11 @@
         const floppies = await loadSelectedWindows95Floppies();
         showWindows95FloppyControls(floppies);
         windows95FloppySummary.textContent = `${floppies.length} setup floppy image(s) selected.`;
-        await window.FreeDosRunner.runWindows95(floppies, appFiles, dosScreen, status => {
-          dosStatus.textContent = status;
-        });
+        await window.FreeDosRunner.runWindows95(floppies, appFiles, dosScreen, setEmulatorStatus);
       } else {
         const image = await loadBootImage(file);
         if (!dosDialog.open) return;
-        await window.FreeDosRunner.runImage(image, drive, appFiles, dosScreen, status => {
-          dosStatus.textContent = status;
-        }, osName, memorySize, !isTinyCore, dosMouseEnabled);
+        await window.FreeDosRunner.runImage(image, drive, appFiles, dosScreen, setEmulatorStatus, osName, memorySize, !isTinyCore, dosMouseEnabled);
       }
     } catch (error) {
       console.error(`Could not start ${osName}:`, error);
@@ -1003,6 +1251,23 @@
     explorerToggle.setAttribute("aria-pressed", String(isOpen));
   });
   document.querySelector("#import-file").addEventListener("click", () => fileInput.click());
+  document.querySelector("#import-file").insertAdjacentElement("afterend", batchFolderImportButton);
+  batchFolderImportButton.insertAdjacentElement("afterend", batchFolderInput);
+  batchFolderImportButton.addEventListener("click", () => batchFolderInput.click());
+  batchFolderInput.addEventListener("change", async () => {
+    const selectedFiles = [...batchFolderInput.files].filter(file => /\.(BAT|CMD)$/i.test(file.name));
+    batchFolderInput.value = "";
+    if (!selectedFiles.length) {
+      window.alert("The selected folder does not contain any .BAT or .CMD files.");
+      return;
+    }
+    try {
+      for (const file of selectedFiles) await importFile(file);
+    } catch (error) {
+      console.error("Could not import batch files from folder:", error);
+      window.alert(`Unable to import files from folder: ${error.message}`);
+    }
+  });
   fileInput.addEventListener("change", async () => {
     const file = fileInput.files[0];
     fileInput.value = "";
@@ -1097,7 +1362,18 @@
   document.querySelector("#insert-windows95-floppy").addEventListener("click", insertSelectedWindows95Floppy);
   updateEmulatorImageName();
   startEmulatorButton.addEventListener("click", startSelectedEmulator);
-  dosFileImportButton.addEventListener("click", importDosFiles);
+  dosFileImportButton.addEventListener("click", () => importDosFiles());
+  dosFileImportButton.insertAdjacentElement("afterend", dosFolderImportButton);
+  dosFolderImportButton.insertAdjacentElement("afterend", dosFolderInput);
+  dosFolderImportButton.insertAdjacentElement("afterend", dosZipImportButton);
+  dosZipImportButton.insertAdjacentElement("afterend", dosZipImportInput);
+  dosFolderImportButton.addEventListener("click", () => dosFolderInput.click());
+  dosFolderInput.addEventListener("change", () => importDosFiles(dosFolderInput));
+  dosZipImportButton.addEventListener("click", () => dosZipImportInput.click());
+  dosZipImportInput.addEventListener("change", () => {
+    const file = dosZipImportInput.files[0];
+    if (file) importDosZip(file);
+  });
   dosFileRefreshButton.addEventListener("click", refreshDosFiles);
   document.querySelector("#close-dos").addEventListener("click", closeFreeDos);
   dosDialog.addEventListener("cancel", event => {
