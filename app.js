@@ -149,7 +149,7 @@
       const saved = JSON.parse(localStorage.getItem(RECENT_DOS_APPS_KEY));
       if (Array.isArray(saved)) {
         return [...new Set(saved.filter(path => typeof path === "string" &&
-          /^(?:[A-Za-z0-9_-]{1,8}\\/)*[A-Za-z0-9_-]{1,8}\\.(?:BAT|CMD|COM|EXE)$/i.test(path)))].slice(0, 8);
+          /^(?:[A-Za-z0-9_-]{1,8}\/)*[A-Za-z0-9_-]{1,8}\.(?:BAT|CMD|COM|EXE)$/i.test(path)))].slice(0, 8);
       }
     } catch (error) {
       console.warn("Could not load recent DOS apps:", error);
@@ -1018,7 +1018,7 @@
     const stopDragging = () => { drag = null; };
     titlebar.addEventListener("pointerup", stopDragging);
     titlebar.addEventListener("pointercancel", stopDragging);
-  
+  }
 
   function updateEmulatorImageName() {
     const isWindows95 = emulatorOsInput.value === "windows95";
