@@ -1,4 +1,4 @@
-(() => {
+function initializeFreeDosStudio() {
   "use strict";
 
   const STORAGE_KEY = "freedos-studio-files-v1";
@@ -1430,4 +1430,10 @@
 
   renderFiles();
   showCurrentFile();
-})();
+}
+
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", initializeFreeDosStudio, { once: true });
+} else {
+  initializeFreeDosStudio();
+}
